@@ -402,6 +402,7 @@ export function compareScenarios(base, others, config) {
             cashBeforeIncome: cash,
             worstCash: { value: cash[worstC] ?? 0, month: months[worstC] ?? '' },
             negativeCashMonths: cash.filter((v) => v < 0).length,
+            milestones: result.milestones,
             debtPayoff: Object.fromEntries(result.debts.map((d) => [d.id, { label: d.label, payoffMonth: d.payoffMonth }])),
             fundBalanceAtEnd: fund ? last(fund.endOfMonthPrimary) : null,
             diffVsBaseAtEnd: round2(last(result.balance) - baseEnd),

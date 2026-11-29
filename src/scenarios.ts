@@ -13,7 +13,7 @@ import {
 } from './load.js'
 import type { FireflyClient } from './load.js'
 import { ItemIdSchema, ItemSchema, MAX_ITEMS_BYTES } from './schemas.js'
-import type { CashflowConfig, Item, ProjectionResult } from './schemas.js'
+import type { CashflowConfig, Item, Milestones, ProjectionResult } from './schemas.js'
 
 // ─── Constants and types ──────────────────────────────────────────────────────
 
@@ -476,6 +476,7 @@ export interface ScenarioComparisonRow {
   cashBeforeIncome: number[]
   worstCash: { value: number; month: string }
   negativeCashMonths: number
+  milestones: Milestones
   /** By debt id. */
   debtPayoff: Record<string, { label: string; payoffMonth: string | null }>
   fundBalanceAtEnd: number | null
@@ -522,6 +523,7 @@ export function compareScenarios(
       cashBeforeIncome: cash,
       worstCash: { value: cash[worstC] ?? 0, month: months[worstC] ?? '' },
       negativeCashMonths: cash.filter((v) => v < 0).length,
+      milestones: result.milestones,
       debtPayoff: Object.fromEntries(result.debts.map((d) => [d.id, { label: d.label, payoffMonth: d.payoffMonth }])),
       fundBalanceAtEnd: fund ? last(fund.endOfMonthPrimary) : null,
       diffVsBaseAtEnd: round2(last(result.balance) - baseEnd),

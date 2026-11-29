@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import type { ItemsOperation } from './items-ops.js';
 import type { FireflyClient } from './load.js';
-import type { CashflowConfig, Item, ProjectionResult } from './schemas.js';
+import type { CashflowConfig, Item, Milestones, ProjectionResult } from './schemas.js';
 /** Firefly preference that stores the scenario index. */
 export declare const SCENARIOS_PREFERENCE = "costExplorer.scenarios";
 /** Prefix of the preference of each scenario (`costExplorer.scenario.<id>`). */
@@ -114,6 +114,7 @@ export interface ScenarioComparisonRow {
         month: string;
     };
     negativeCashMonths: number;
+    milestones: Milestones;
     /** By debt id. */
     debtPayoff: Record<string, {
         label: string;

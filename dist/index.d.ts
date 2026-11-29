@@ -2,7 +2,7 @@ export * from './schemas.js';
 export * from './dates.js';
 export { computeAccountBalances, UNASSIGNED_ACCOUNT } from './accounts.js';
 export type { FlowEvent, AccountBalancesInput, AccountBalancesOutput } from './accounts.js';
-export { computeProjection, scheduleEntryFor, seriesLabel, mergeScenario, billOccurrences, incomeOccurrences, pickRange, median, round2 } from './compute.js';
+export { computeProjection, computeMilestones, scheduleEntryFor, seriesLabel, mergeScenario, billOccurrences, incomeOccurrences, pickRange, median, round2 } from './compute.js';
 export type { ComputeInput } from './compute.js';
 export { createFireflyClient, loadProjectionData, readItems, writeItems, readConfig, writeConfig, serializedSize, flattenTransactions, mapAccount, mapBill, FireflyApiError, RevConflictError, DocumentTooLargeError, InvalidDocumentError, } from './load.js';
 export type { FetchLike, FetchResponseLike, FireflyClient, FireflyClientOptions, LoadOptions } from './load.js';

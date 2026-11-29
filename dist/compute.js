@@ -1248,6 +1248,47 @@ function firstNegative(months, balance) {
  * Computes the monthly cash-flow projection. Pure and deterministic: all
  * amounts are in the primary currency, rounded to 2 decimals only at the end.
  */
+/** First month from which every value is >= 0 (null when the last one is negative). */
+function positiveFrom(months, values) {
+    let from = months.length;
+    while (from > 0 && (values[from - 1] ?? 0) >= 0)
+        from--;
+    return from === months.length ? null : (months[from] ?? null);
+}
+/** Key dates derived from the other fields of a projection result. */
+export function computeMilestones(result) {
+    const { months, net, debts } = result;
+    const lastMonth = months[months.length - 1] ?? '';
+    const debtMilestones = debts.map((d) => ({
+        id: d.id,
+        label: d.label,
+        payoffMonth: d.payoffMonth,
+        beyondHorizon: d.payoffMonth === null || d.payoffMonth > lastMonth,
+        ...(d.projectedEndDate !== undefined ? { projectedEndDate: d.projectedEndDate } : {}),
+    }));
+    const cash = result.cashBeforeIncome.value;
+    let worst = 0;
+    cash.forEach((v, i) => {
+        if (v < cash[worst])
+            worst = i;
+    });
+    let savings = null;
+    if (!debtMilestones.some((d) => d.beyondHorizon)) {
+        const latest = debtMilestones.reduce((m, d) => (m === null || d.payoffMonth > m ? d.payoffMonth : m), null);
+        const start = latest === null ? 1 : months.findIndex((m) => m > latest);
+        if (start >= 0 && start < months.length) {
+            const vals = net.slice(start);
+            savings = { monthlyAverage: round2(vals.reduce((a, b) => a + b, 0) / vals.length), months: vals.length, fromMonth: months[start] };
+        }
+    }
+    return {
+        debts: debtMilestones,
+        cashPositiveFrom: positiveFrom(months, cash),
+        totalPositiveFrom: positiveFrom(months, result.minBeforeIncome.value),
+        worstCash: { value: cash[worst] ?? 0, month: months[worst] ?? '' },
+        savings,
+    };
+}
 export function computeProjection(input) {
     const { today, data, config } = input;
     parseDate(today);
@@ -1281,7 +1322,7 @@ export function computeProjection(input) {
             });
         }
     }
-    return {
+    const result = {
         months: core.months,
         currency: { ...data.currency },
         income: core.income.section,
@@ -1312,6 +1353,7 @@ export function computeProjection(input) {
             scenario,
         },
     };
+    return { ...result, milestones: computeMilestones(result) };
 }
 /**
  * Readable label for a series whose items have different descriptions

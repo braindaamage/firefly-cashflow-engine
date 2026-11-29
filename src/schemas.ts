@@ -967,6 +967,19 @@ export interface CashBeforeIncome {
   date: (string | null)[]
 }
 
+/** Key dates derived from the projection (see `computeMilestones`). */
+export interface Milestones {
+  /** Same order as `ProjectionResult.debts`; `beyondHorizon` = no payoff month or one after the last month. */
+  debts: { id: string; label: string; payoffMonth: string | null; beyondHorizon: boolean; projectedEndDate?: string }[]
+  /** First month from which cash before income is >= 0 in every later month; null if the last month is negative. */
+  cashPositiveFrom: string | null
+  /** Same with the total balance before income. */
+  totalPositiveFrom: string | null
+  worstCash: { value: number; month: string }
+  /** Average net of the months after the last debt payoff; null if any debt is beyond the horizon or no months qualify. */
+  savings: { monthlyAverage: number; months: number; fromMonth: string } | null
+}
+
 export interface ProjectionResult {
   months: string[]
   currency: CurrencyInfo
@@ -990,6 +1003,7 @@ export interface ProjectionResult {
   minBeforeIncome: MinBeforeIncome
   /** Per month (aligned with `months`): lowest cash (non-card accounts) before the month's main income. */
   cashBeforeIncome: CashBeforeIncome
+  milestones: Milestones
   warnings: Warning[]
   meta: {
     today: string

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.13.0
+
+Funcionalidad nueva (hitos de la proyección), así que sube la minor.
+
+- Nuevo `ProjectionResult.milestones` (tipo exportado `Milestones`), calculado con la función pura exportada `computeMilestones(result)` a partir de campos existentes: `debts` (mismo orden que `result.debts`, con `payoffMonth`, `beyondHorizon` —sin mes de pago o posterior al último mes— y `projectedEndDate` si existe), `cashPositiveFrom` y `totalPositiveFrom` (primer mes desde el cual el efectivo / el saldo total antes del ingreso es >= 0 en todos los meses siguientes; `null` si el último mes es negativo), `worstCash` (mínimo de `cashBeforeIncome`) y `savings` (media de `net` de los meses posteriores al último pago de deuda, redondeada a céntimos; sin deudas, desde `months[1]` para saltar el mes parcial; `null` si alguna deuda queda fuera del horizonte o no hay meses).
+- `compareScenarios`: cada fila gana `milestones` (el mismo objeto del resultado).
+- Sin cambios en el resto de cifras ni avisos.
+
 ## 0.12.0
 
 Funcionalidad nueva (efectivo antes del ingreso), así que sube la minor.

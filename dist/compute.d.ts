@@ -1,4 +1,4 @@
-import type { BillInput, CashflowConfig, IncomeItem, Item, ProjectionData, ProjectionResult, Range, RangeMode, ScheduleEntryLike } from './schemas.js';
+import type { BillInput, CashflowConfig, IncomeItem, Item, ProjectionData, ProjectionResult, Milestones, Range, RangeMode, ScheduleEntryLike } from './schemas.js';
 export interface ComputeInput {
     /** `YYYY-MM-DD`. */
     today: string;
@@ -37,10 +37,8 @@ export declare function incomeOccurrences(item: IncomeItem, from: string, to: st
 }): string[];
 /** The schedule entry covering `month` (YYYY-MM), if any; an entry without `to` is open-ended. */
 export declare function scheduleEntryFor<E extends ScheduleEntryLike>(schedule: readonly E[] | undefined, month: string): E | undefined;
-/**
- * Computes the monthly cash-flow projection. Pure and deterministic: all
- * amounts are in the primary currency, rounded to 2 decimals only at the end.
- */
+/** Key dates derived from the other fields of a projection result. */
+export declare function computeMilestones(result: Pick<ProjectionResult, 'months' | 'net' | 'debts' | 'minBeforeIncome' | 'cashBeforeIncome'>): Milestones;
 export declare function computeProjection(input: ComputeInput): ProjectionResult;
 /**
  * Readable label for a series whose items have different descriptions
