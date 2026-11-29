@@ -1,0 +1,745 @@
+import { addDays, addMonthsClamped, addMonthsToMonth, dayDiff, daysInMonth, firstDayOfMonth, lastDayOfMonth, monthDiff, monthOf, parseDate, } from './dates.js';
+import { DEBT_ACCOUNT_TYPES, PAYOFF_EPSILON, POSSIBLY_PAID_DAYS, POSSIBLY_PAID_TOLERANCE, UNCATEGORIZED, } from './schemas.js';
+// ─── Helpers ──────────────────────────────────────────────────────────────────
+/** Rounds to 2 decimals (half away from zero), normalising −0 to 0. */
+export function round2(x) {
+    const r = (Math.sign(x) * Math.round(Math.abs(x) * 100 + 1e-7)) / 100;
+    return r === 0 ? 0 : r;
+}
+function sum(xs) {
+    return xs.reduce((a, b) => a + b, 0);
+}
+export function median(xs) {
+    if (xs.length === 0)
+        return 0;
+    const s = [...xs].sort((a, b) => a - b);
+    const mid = Math.floor(s.length / 2);
+    return s.length % 2 === 1 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
+}
+/** Picks the main figure of an amount with an optional range according to `mode`. */
+export function pickRange(amount, range, mode) {
+    if (!range)
+        return amount;
+    if (mode === 'min')
+        return range.min;
+    if (mode === 'max')
+        return range.max;
+    return (range.min + range.max) / 2;
+}
+/**
+ * Merges scenario items into the stored ones: same `id` replaces (keeping the
+ * position), the rest is appended.
+ */
+export function mergeScenario(items, scenarioItems = []) {
+    const byId = new Map(scenarioItems.map((i) => [i.id, i]));
+    const merged = items.map((i) => byId.get(i.id) ?? i);
+    const stored = new Set(items.map((i) => i.id));
+    for (const s of scenarioItems)
+        if (!stored.has(s.id))
+            merged.push(s);
+    return merged;
+}
+const MONTH_STEPS = { monthly: 1, quarterly: 3, 'half-year': 6, yearly: 12 };
+const DAY_STEPS = { daily: 1, weekly: 7 };
+/**
+ * All occurrences of a bill between `from` and `to` (both inclusive), also
+ * bounded by `endDate`. Monthly-or-longer periods keep the day of `startDate`,
+ * clamped to the end of shorter months without carrying the clamp over.
+ * Unknown frequencies yield no occurrences.
+ */
+export function billOccurrences(bill, from, to) {
+    const every = Math.max(0, Math.floor(bill.skip || 0)) + 1;
+    const limit = bill.endDate && bill.endDate < to ? bill.endDate : to;
+    const out = [];
+    const months = MONTH_STEPS[bill.repeatFreq];
+    const days = DAY_STEPS[bill.repeatFreq];
+    if (months !== undefined) {
+        const step = months * every;
+        let k = Math.max(0, Math.floor(monthDiff(monthOf(bill.startDate), monthOf(from)) / step) - 1);
+        for (;;) {
+            const d = addMonthsClamped(bill.startDate, k * step);
+            if (d > limit)
+                break;
+            if (d >= from)
+                out.push(d);
+            k++;
+        }
+    }
+    else if (days !== undefined) {
+        const step = days * every;
+        let k = Math.max(0, Math.floor(dayDiff(bill.startDate, from) / step) - 1);
+        for (;;) {
+            const d = addDays(bill.startDate, k * step);
+            if (d > limit)
+                break;
+            if (d >= from)
+                out.push(d);
+            k++;
+        }
+    }
+    return out;
+}
+/** Occurrences of a repeating income from `date` every 1/3/12 months up to `to` (inclusive). */
+export function incomeOccurrences(item, from, to) {
+    if (!item.repeat)
+        return item.date >= from && item.date <= to ? [item.date] : [];
+    const step = item.repeat.every === 'month' ? 1 : item.repeat.every === 'quarter' ? 3 : 12;
+    const limit = item.repeat.until && item.repeat.until < to ? item.repeat.until : to;
+    const out = [];
+    let k = Math.max(0, Math.floor(monthDiff(monthOf(item.date), monthOf(from)) / step) - 1);
+    for (;;) {
+        const d = addMonthsClamped(item.date, k * step);
+        if (d > limit)
+            break;
+        if (d >= from)
+            out.push(d);
+        k++;
+    }
+    return out;
+}
+function newRow(id, label, n, sortKey = '') {
+    return { id, label, cells: new Array(n).fill(null), currencies: new Set(), sortKey };
+}
+function addToRow(row, idx, value, opts = {}) {
+    let c = row.cells[idx];
+    if (!c) {
+        c = { value: 0, min: 0, max: 0, hasRange: false, manual: false, estimated: false, itemIds: [], dates: [] };
+        row.cells[idx] = c;
+    }
+    c.value += value;
+    if (opts.range) {
+        c.hasRange = true;
+        c.min += opts.range.min;
+        c.max += opts.range.max;
+    }
+    else {
+        c.min += value;
+        c.max += value;
+    }
+    if (opts.manual)
+        c.manual = true;
+    if (opts.estimated)
+        c.estimated = true;
+    if (opts.itemId && !c.itemIds.includes(opts.itemId))
+        c.itemIds.push(opts.itemId);
+    if (opts.date)
+        c.dates.push(opts.date);
+}
+function finalizeRow(row) {
+    const out = {
+        id: row.id,
+        label: row.label,
+        values: row.cells.map((c) => round2(c?.value ?? 0)),
+        cells: row.cells.map((c) => {
+            if (!c)
+                return null;
+            const cell = {};
+            if (c.manual)
+                cell.manual = true;
+            if (c.estimated)
+                cell.estimated = true;
+            if (c.hasRange)
+                cell.range = { min: round2(c.min), max: round2(c.max) };
+            if (c.itemIds.length)
+                cell.itemIds = [...c.itemIds];
+            if (c.dates.length)
+                cell.dates = [...c.dates].sort();
+            return Object.keys(cell).length ? cell : null;
+        }),
+    };
+    if (row.currencies.size === 1)
+        out.currency = [...row.currencies][0];
+    return out;
+}
+function rowTotals(rows, n) {
+    const t = new Array(n).fill(0);
+    for (const r of rows)
+        r.cells.forEach((c, i) => (t[i] += c?.value ?? 0));
+    return t;
+}
+function section(rows, n) {
+    const raw = rowTotals(rows, n);
+    return { section: { total: raw.map(round2), rows: rows.map(finalizeRow) }, raw };
+}
+function runCore(today, data, config, items, horizonMonths, mode) {
+    const t = parseDate(today);
+    const curMonth = monthOf(today);
+    const n = horizonMonths + 1;
+    const months = Array.from({ length: n }, (_, i) => addMonthsToMonth(curMonth, i));
+    const horizonEnd = lastDayOfMonth(months[n - 1]);
+    const dim = daysInMonth(t.y, t.m);
+    const remainingFraction = (dim - t.d) / dim;
+    const warnings = [];
+    const primary = data.currency.code;
+    // Rates: loaded ones, overridden by the configuration.
+    const rates = { ...data.ratesUsed };
+    for (const [code, factor] of Object.entries(config.fxOverrides ?? {})) {
+        rates[code] = { factor, date: null, source: 'override' };
+    }
+    const missing = new Set(data.missingRates.filter((c) => !rates[c] && c !== primary));
+    const factorOf = (currency) => currency === primary ? 1 : (rates[currency]?.factor ?? null);
+    const toPrimary = (amount, currency) => {
+        const f = factorOf(currency);
+        if (f === null) {
+            missing.add(currency);
+            return null;
+        }
+        return amount * f;
+    };
+    const monthIndex = (date) => {
+        const d = monthDiff(curMonth, monthOf(date));
+        return d >= 0 && d < n ? d : -1;
+    };
+    const accountsById = new Map(data.accounts.map((a) => [a.id, a]));
+    const billsById = new Map(data.bills.map((b) => [b.id, b]));
+    const unknownAccounts = new Set();
+    const checkAccount = (id, itemId) => {
+        if (!id || accountsById.has(id) || unknownAccounts.has(id))
+            return;
+        unknownAccounts.add(id);
+        warnings.push({
+            code: 'unknownAccount',
+            ...(itemId ? { itemId } : {}),
+            message: `Account ${id} does not exist in Firefly`,
+        });
+    };
+    const payments = items.filter((i) => i.kind === 'payment');
+    const incomes = items.filter((i) => i.kind === 'income');
+    const overrides = items.filter((i) => i.kind === 'categoryOverride');
+    const adjustments = items.filter((i) => i.kind === 'billAdjustment');
+    // ── History window ──
+    const prevMonth = addMonthsToMonth(curMonth, -1);
+    const nominalFirst = addMonthsToMonth(curMonth, -config.historyMonths);
+    let earliest = null;
+    for (const tx of data.transactions)
+        if (earliest === null || tx.date < earliest)
+            earliest = tx.date;
+    const firstUsed = earliest && monthOf(earliest) > nominalFirst ? monthOf(earliest) : nominalFirst;
+    const historyMonthsUsed = earliest ? Math.max(0, monthDiff(firstUsed, curMonth)) : 0;
+    const historyMonthList = Array.from({ length: historyMonthsUsed }, (_, i) => addMonthsToMonth(firstUsed, i));
+    const historyIdx = new Map(historyMonthList.map((m, i) => [m, i]));
+    const historyRange = historyMonthsUsed > 0
+        ? { from: firstDayOfMonth(firstUsed), to: lastDayOfMonth(prevMonth) }
+        : { from: firstDayOfMonth(nominalFirst), to: lastDayOfMonth(prevMonth) };
+    if (historyMonthsUsed === 0) {
+        warnings.push({ code: 'noHistory', message: 'No complete month of history: variable spending is 0' });
+    }
+    // ── Variable spending ──
+    const excluded = new Set(config.excludedCategories);
+    const subscriptionOnly = new Set(config.subscriptionOnlyCategories);
+    const catTotals = new Map();
+    for (const tx of data.transactions) {
+        if (tx.type !== 'withdrawal' || tx.billId)
+            continue;
+        if (tx.destinationType && DEBT_ACCOUNT_TYPES.includes(tx.destinationType))
+            continue;
+        const hi = historyIdx.get(monthOf(tx.date));
+        if (hi === undefined)
+            continue;
+        const amount = tx.pcAmount ?? toPrimary(tx.amount, tx.currency);
+        if (amount === null)
+            continue;
+        const cat = tx.category ?? UNCATEGORIZED;
+        let entry = catTotals.get(cat);
+        if (!entry) {
+            entry = { totals: new Array(historyMonthsUsed).fill(0), withData: new Set() };
+            catTotals.set(cat, entry);
+        }
+        entry.totals[hi] += amount;
+        entry.withData.add(hi);
+    }
+    const modeOf = (cat) => excluded.has(cat) ? 'excluded' : subscriptionOnly.has(cat) ? 'subscriptionOnly' : 'average';
+    const rawStats = [...catTotals.entries()].map(([category, e]) => ({
+        category,
+        mode: modeOf(category),
+        mean: historyMonthsUsed > 0 ? sum(e.totals) / historyMonthsUsed : 0,
+        median: median(e.totals),
+        monthsWithData: e.withData.size,
+    }));
+    rawStats.sort((a, b) => b.mean - a.mean || a.category.localeCompare(b.category));
+    const meanOf = new Map(rawStats.map((s) => [s.category, s.mean]));
+    // Override winner per category and month: latest `from`, ties → later in the list.
+    const overrideAt = new Map();
+    for (const o of overrides) {
+        const slots = overrideAt.get(o.category) ?? new Array(n).fill(undefined);
+        overrideAt.set(o.category, slots);
+        const to = o.to ?? o.from;
+        for (let i = 0; i < n; i++) {
+            const m = months[i];
+            if (m < o.from || m > to)
+                continue;
+            const cur = slots[i];
+            if (!cur || o.from >= cur.from)
+                slots[i] = o;
+        }
+    }
+    const variableCats = new Set();
+    for (const s of rawStats)
+        if (s.mode === 'average' && s.mean !== 0)
+            variableCats.add(s.category);
+    for (const [cat, slots] of overrideAt)
+        if (slots.some(Boolean))
+            variableCats.add(cat);
+    const variableRows = [];
+    for (const cat of variableCats) {
+        const row = newRow(cat, cat, n);
+        const slots = overrideAt.get(cat);
+        for (let i = 0; i < n; i++) {
+            const frac = i === 0 ? remainingFraction : 1;
+            const o = slots?.[i];
+            if (o) {
+                const v = toPrimary(o.amount, o.currency);
+                row.currencies.add(o.currency);
+                addToRow(row, i, (v ?? 0) * frac, { manual: true, itemId: o.id, estimated: o.status === 'estimated' });
+            }
+            else if (modeOf(cat) === 'average') {
+                const mean = meanOf.get(cat) ?? 0;
+                if (mean !== 0)
+                    addToRow(row, i, mean * frac);
+            }
+        }
+        variableRows.push(row);
+    }
+    variableRows.sort((a, b) => (meanOf.get(b.id) ?? 0) - (meanOf.get(a.id) ?? 0) || a.label.localeCompare(b.label));
+    // ── Bills ──
+    for (const adj of adjustments) {
+        if (!billsById.has(adj.billId)) {
+            warnings.push({
+                code: 'unknownBill',
+                itemId: adj.id,
+                message: `Bill adjustment ${adj.id} refers to bill ${adj.billId}, which does not exist`,
+            });
+        }
+    }
+    const billMonthly = new Map();
+    const billRows = [];
+    for (const bill of data.bills) {
+        if (!bill.active)
+            continue;
+        const occ = billOccurrences(bill, firstDayOfMonth(curMonth), horizonEnd);
+        const inCurrent = occ.filter((d) => monthOf(d) === curMonth).length;
+        const discounted = Math.min(inCurrent, bill.paidDatesThisMonth.length);
+        const projected = occ.slice(discounted).filter((d) => d > today);
+        if (projected.length === 0)
+            continue;
+        const base = bill.pcAmountMin !== null && bill.pcAmountMax !== null
+            ? (bill.pcAmountMin + bill.pcAmountMax) / 2
+            : toPrimary((bill.amountMin + bill.amountMax) / 2, bill.currency);
+        const adjs = adjustments.filter((a) => a.billId === bill.id);
+        const row = newRow(bill.id, bill.name, n);
+        row.currencies.add(bill.currency);
+        const monthly = new Array(n).fill(0);
+        for (const date of projected) {
+            const idx = monthIndex(date);
+            if (idx < 0)
+                continue;
+            let winner;
+            for (const a of adjs) {
+                if (a.from <= date && (a.until === undefined || date <= a.until) && (!winner || a.from >= winner.from))
+                    winner = a;
+            }
+            if (winner) {
+                const cur = winner.currency ?? bill.currency;
+                const v = toPrimary(pickRange(winner.amount, winner.range, mode), cur);
+                if (v === null)
+                    continue;
+                const f = factorOf(cur) ?? 0;
+                addToRow(row, idx, v, {
+                    date,
+                    itemId: winner.id,
+                    estimated: winner.status === 'estimated' || winner.provisional === true,
+                    ...(winner.range ? { range: { min: winner.range.min * f, max: winner.range.max * f } } : {}),
+                });
+                monthly[idx] += v;
+            }
+            else {
+                if (base === null)
+                    continue;
+                addToRow(row, idx, base, { date });
+                monthly[idx] += base;
+            }
+        }
+        billMonthly.set(bill.id, monthly);
+        if (row.cells.some(Boolean))
+            billRows.push(row);
+    }
+    // ── Payments ──
+    const projectedAmount = (p) => {
+        const paid = p.status === 'partial' ? (p.paidAmount ?? 0) : 0;
+        const main = Math.max(0, pickRange(p.amount, p.range, mode) - paid);
+        const min = Math.max(0, (p.range?.min ?? p.amount) - paid);
+        const max = Math.max(0, (p.range?.max ?? p.amount) - paid);
+        return { main, min, max };
+    };
+    const paymentRows = new Map();
+    const seriesDescriptions = new Map();
+    const needs = new Map();
+    for (const p of payments) {
+        checkAccount(p.sourceAccountId, p.id);
+        if (p.status === 'paid')
+            continue;
+        let idx;
+        if (p.date >= today) {
+            idx = monthIndex(p.date);
+        }
+        else {
+            idx = 0;
+            warnings.push({
+                code: 'overdue',
+                month: curMonth,
+                itemId: p.id,
+                message: `Payment "${p.description}" was due on ${p.date} and is not paid: added to ${curMonth}`,
+            });
+        }
+        if (idx < 0)
+            continue;
+        const amt = projectedAmount(p);
+        const f = factorOf(p.currency);
+        const v = toPrimary(amt.main, p.currency);
+        if (v === null || f === null)
+            continue;
+        const key = p.series ? `series:${p.series.id}` : p.id;
+        let row = paymentRows.get(key);
+        if (!row) {
+            row = newRow(key, p.series ? p.series.id : p.description, n);
+            paymentRows.set(key, row);
+        }
+        row.sortKey = row.sortKey && row.sortKey < p.date ? row.sortKey : p.date;
+        row.currencies.add(p.currency);
+        if (p.series) {
+            const set = seriesDescriptions.get(key) ?? new Set();
+            set.add(p.description);
+            seriesDescriptions.set(key, set);
+        }
+        addToRow(row, idx, v, {
+            itemId: p.id,
+            date: p.date,
+            estimated: p.status === 'estimated',
+            ...(p.range ? { range: { min: amt.min * f, max: amt.max * f } } : {}),
+        });
+        if (p.sourceAccountId) {
+            const month = months[idx];
+            const nk = `${month}|${p.sourceAccountId}`;
+            const need = needs.get(nk);
+            if (need) {
+                need.amount += v;
+                if (p.date < need.earliestDate)
+                    need.earliestDate = p.date;
+            }
+            else {
+                needs.set(nk, { accountId: p.sourceAccountId, month, amount: v, earliestDate: p.date });
+            }
+        }
+    }
+    for (const [key, descs] of seriesDescriptions) {
+        const row = paymentRows.get(key);
+        if (descs.size === 1)
+            row.label = [...descs][0];
+    }
+    const paymentRowList = [...paymentRows.values()].sort((a, b) => a.sortKey.localeCompare(b.sortKey) || a.label.localeCompare(b.label));
+    const accountNeeds = [...needs.values()]
+        .sort((a, b) => a.month.localeCompare(b.month) || a.accountId.localeCompare(b.accountId))
+        .map((x) => ({
+        accountId: x.accountId,
+        accountName: accountsById.get(x.accountId)?.name ?? x.accountId,
+        month: x.month,
+        amount: round2(x.amount),
+        earliestDate: x.earliestDate,
+    }));
+    // ── Income ──
+    const incomeRows = [];
+    let incomeOccurrencesCount = 0;
+    for (const inc of incomes) {
+        checkAccount(inc.destinationAccountId, inc.id);
+        if (inc.status === 'paid')
+            continue;
+        const row = newRow(inc.id, inc.description, n);
+        row.currencies.add(inc.currency);
+        const dates = [];
+        if (!inc.repeat) {
+            if (inc.date >= today) {
+                dates.push({ date: inc.date, idx: monthIndex(inc.date) });
+            }
+            else {
+                dates.push({ date: inc.date, idx: 0 });
+                warnings.push({
+                    code: 'overdueIncome',
+                    month: curMonth,
+                    itemId: inc.id,
+                    message: `Income "${inc.description}" was expected on ${inc.date} and is not received: added to ${curMonth}`,
+                });
+            }
+        }
+        else {
+            for (const d of incomeOccurrences(inc, addDays(today, 1), horizonEnd))
+                dates.push({ date: d, idx: monthIndex(d) });
+        }
+        for (const { date, idx } of dates) {
+            if (idx < 0)
+                continue;
+            const v = toPrimary(inc.amount, inc.currency);
+            if (v === null)
+                continue;
+            incomeOccurrencesCount++;
+            addToRow(row, idx, v, { itemId: inc.id, date, estimated: inc.status === 'estimated' });
+        }
+        if (row.cells.some(Boolean))
+            incomeRows.push(row);
+    }
+    let incomeReference = null;
+    if (incomeOccurrencesCount === 0) {
+        if (historyMonthsUsed > 0) {
+            let total = 0;
+            for (const tx of data.transactions) {
+                if (tx.type !== 'deposit' || !historyIdx.has(monthOf(tx.date)))
+                    continue;
+                if (tx.sourceType && DEBT_ACCOUNT_TYPES.includes(tx.sourceType))
+                    continue;
+                total += tx.pcAmount ?? toPrimary(tx.amount, tx.currency) ?? 0;
+            }
+            incomeReference = total / historyMonthsUsed;
+        }
+        warnings.push({
+            code: 'noIncome',
+            message: incomeReference === null
+                ? 'No income projected in the horizon'
+                : `No income projected in the horizon (historical average: ${round2(incomeReference)} ${primary}/month)`,
+        });
+    }
+    // ── Totals and balance ──
+    const income = section(incomeRows, n);
+    const variable = section(variableRows, n);
+    const bills = section(billRows, n);
+    const paymentsSec = section(paymentRowList, n);
+    const outflow = months.map((_, i) => variable.raw[i] + bills.raw[i] + paymentsSec.raw[i]);
+    const net = months.map((_, i) => income.raw[i] - outflow[i]);
+    const excludedAccounts = new Set(config.excludedAccountIds);
+    let startingBalance = 0;
+    for (const a of data.accounts) {
+        if (a.type !== 'asset' || !a.active || excludedAccounts.has(a.id))
+            continue;
+        startingBalance += a.pcCurrentBalance ?? toPrimary(a.currentBalance, a.currency) ?? 0;
+    }
+    const balance = [];
+    let running = startingBalance;
+    for (const x of net)
+        balance.push((running += x));
+    // ── Debts ──
+    const debts = [];
+    for (const link of config.debtLinks) {
+        const liability = accountsById.get(link.liabilityId);
+        const bill = billsById.get(link.billId);
+        if (!liability) {
+            checkAccount(link.liabilityId);
+            continue;
+        }
+        if (!bill) {
+            warnings.push({
+                code: 'unknownBill',
+                message: `Debt link for liability ${liability.name} refers to bill ${link.billId}, which does not exist`,
+            });
+            continue;
+        }
+        const start = liability.pcCurrentBalance ?? toPrimary(liability.currentBalance, liability.currency);
+        if (start === null)
+            continue;
+        const monthly = billMonthly.get(bill.id) ?? new Array(n).fill(0);
+        let rem = Math.abs(start);
+        const remaining = [];
+        let payoffMonth = null;
+        for (let i = 0; i < n; i++) {
+            rem = Math.max(0, rem - monthly[i]);
+            remaining.push(round2(rem));
+            if (payoffMonth === null && rem <= PAYOFF_EPSILON)
+                payoffMonth = months[i];
+        }
+        debts.push({
+            id: `liability:${liability.id}`,
+            label: liability.name,
+            kind: 'liability',
+            startRemaining: round2(Math.abs(start)),
+            remaining,
+            payoffMonth,
+            ...(bill.endDate ? { projectedEndDate: bill.endDate } : {}),
+        });
+    }
+    const groups = new Map();
+    for (const p of payments) {
+        if (!p.debtGroup || p.status === 'paid')
+            continue;
+        const v = toPrimary(projectedAmount(p).main, p.currency);
+        if (v === null)
+            continue;
+        const list = groups.get(p.debtGroup) ?? [];
+        list.push({ date: p.date, amount: v });
+        groups.set(p.debtGroup, list);
+    }
+    for (const name of [...groups.keys()].sort((a, b) => a.localeCompare(b))) {
+        const list = groups.get(name);
+        const lastDate = list.reduce((m, e) => (e.date > m ? e.date : m), list[0].date);
+        const lastMonth = monthOf(lastDate);
+        debts.push({
+            id: `group:${name}`,
+            label: name,
+            kind: 'installments',
+            startRemaining: round2(sum(list.map((e) => e.amount))),
+            remaining: months.map((m) => {
+                const close = lastDayOfMonth(m);
+                return round2(sum(list.filter((e) => e.date > close).map((e) => e.amount)));
+            }),
+            payoffMonth: lastMonth < curMonth ? curMonth : lastMonth,
+        });
+    }
+    // ── possiblyPaid ──
+    const usedJournals = new Set();
+    for (const i of items)
+        if ('paidJournals' in i && i.paidJournals)
+            for (const j of i.paidJournals)
+                usedJournals.add(j);
+    const windowEnd = addDays(today, POSSIBLY_PAID_DAYS);
+    for (const p of payments) {
+        if (p.status === 'paid' || p.date > windowEnd)
+            continue;
+        const target = p.status === 'partial' ? p.amount - (p.paidAmount ?? 0) : p.amount;
+        const targetPrimary = factorOf(p.currency) === null ? null : target * factorOf(p.currency);
+        let best = null;
+        for (const tx of data.transactions) {
+            if (tx.type !== 'withdrawal' || usedJournals.has(tx.journalId))
+                continue;
+            if (p.category && tx.category !== p.category)
+                continue;
+            if (p.sourceAccountId && tx.sourceId !== p.sourceAccountId)
+                continue;
+            const days = Math.abs(dayDiff(p.date, tx.date));
+            if (days > POSSIBLY_PAID_DAYS)
+                continue;
+            let diff;
+            if (tx.currency === p.currency) {
+                diff = Math.abs(tx.amount - target) / target;
+            }
+            else {
+                const f = factorOf(tx.currency);
+                const txPrimary = tx.pcAmount ?? (f === null ? null : tx.amount * f);
+                if (txPrimary === null || targetPrimary === null || targetPrimary === 0)
+                    continue;
+                diff = Math.abs(txPrimary - targetPrimary) / targetPrimary;
+            }
+            if (diff > POSSIBLY_PAID_TOLERANCE + 1e-9)
+                continue;
+            if (!best || days < best.days || (days === best.days && diff < best.diff)) {
+                best = { journalId: tx.journalId, date: tx.date, days, diff };
+            }
+        }
+        if (best) {
+            const idx = p.date >= today ? monthIndex(p.date) : 0;
+            warnings.push({
+                code: 'possiblyPaid',
+                ...(idx >= 0 ? { month: months[idx] } : {}),
+                itemId: p.id,
+                journalId: best.journalId,
+                message: `Payment "${p.description}" (${p.date}) may already be paid by transaction ${best.journalId} on ${best.date}`,
+            });
+        }
+    }
+    // ── missingRate ──
+    for (const code of [...missing].sort()) {
+        warnings.push({
+            code: 'missingRate',
+            currency: code,
+            message: `No exchange rate for ${code} → ${primary}: amounts in ${code} are ignored`,
+        });
+    }
+    return {
+        months,
+        income,
+        variable,
+        bills,
+        payments: paymentsSec,
+        outflow,
+        net,
+        balance,
+        startingBalance,
+        debts,
+        accountNeeds,
+        incomeReference,
+        categoryStats: rawStats.map((s) => ({ ...s, mean: round2(s.mean), median: round2(s.median) })),
+        warnings,
+        historyMonthsUsed,
+        historyRange,
+        rates,
+    };
+}
+/** First month whose (rounded) closing balance is negative. */
+function firstNegative(months, balance) {
+    for (let i = 0; i < balance.length; i++) {
+        const b = round2(balance[i]);
+        if (b < 0)
+            return { month: months[i], amount: b };
+    }
+    return null;
+}
+/**
+ * Computes the monthly cash-flow projection. Pure and deterministic: all
+ * amounts are in the primary currency, rounded to 2 decimals only at the end.
+ */
+export function computeProjection(input) {
+    const { today, data, config } = input;
+    parseDate(today);
+    const horizonMonths = input.horizonMonths ?? config.horizonMonths;
+    if (!Number.isInteger(horizonMonths) || horizonMonths < 0) {
+        throw new Error(`Invalid horizonMonths: ${horizonMonths}`);
+    }
+    const mode = input.rangeMode ?? config.rangeMode;
+    const scenario = input.scenarioItems !== undefined && input.scenarioItems.length > 0;
+    const items = mergeScenario(input.items, input.scenarioItems);
+    const core = runCore(today, data, config, items, horizonMonths, mode);
+    const warnings = [...core.warnings];
+    const neg = firstNegative(core.months, core.balance);
+    if (neg) {
+        warnings.push({
+            code: 'negativeBalance',
+            month: neg.month,
+            amount: neg.amount,
+            message: `Balance goes negative at the end of ${neg.month} (${neg.amount} ${data.currency.code})`,
+        });
+    }
+    if (mode !== 'max') {
+        const atMax = runCore(today, data, config, items, horizonMonths, 'max');
+        const negMax = firstNegative(atMax.months, atMax.balance);
+        if (negMax) {
+            warnings.push({
+                code: 'negativeBalanceAtMax',
+                month: negMax.month,
+                amount: negMax.amount,
+                message: `With every range at its maximum, balance goes negative at the end of ${negMax.month} (${negMax.amount} ${data.currency.code})`,
+            });
+        }
+    }
+    return {
+        months: core.months,
+        currency: { ...data.currency },
+        income: core.income.section,
+        variable: core.variable.section,
+        bills: core.bills.section,
+        payments: core.payments.section,
+        outflow: core.outflow.map(round2),
+        net: core.net.map(round2),
+        balance: core.balance.map(round2),
+        startingBalance: round2(core.startingBalance),
+        debts: core.debts,
+        accountNeeds: core.accountNeeds,
+        incomeReference: core.incomeReference === null ? null : round2(core.incomeReference),
+        categoryStats: core.categoryStats,
+        warnings,
+        meta: {
+            today,
+            horizonMonths,
+            historyMonths: config.historyMonths,
+            historyMonthsUsed: core.historyMonthsUsed,
+            historyRange: core.historyRange,
+            rangeMode: mode,
+            ratesUsed: core.rates,
+            scenario,
+        },
+    };
+}

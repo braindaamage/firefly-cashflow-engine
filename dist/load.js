@@ -1,0 +1,348 @@
+import { addMonthsToMonth, firstDayOfMonth, formatDate, lastDayOfMonth, monthOf, parseDate, toDateOnly } from './dates.js';
+import { CONFIG_PREFERENCE, CashflowConfigSchema, ITEMS_PREFERENCE, ItemsDocSchema, MAX_ITEMS_BYTES, PAGE_LIMIT, emptyItemsDoc, parseConfig, } from './schemas.js';
+export class FireflyApiError extends Error {
+    status;
+    path;
+    constructor(message, status, path) {
+        super(message);
+        this.status = status;
+        this.path = path;
+        this.name = 'FireflyApiError';
+    }
+}
+export function createFireflyClient(options) {
+    const base = options.baseUrl.replace(/\/+$/, '');
+    const doFetch = options.fetch ?? globalThis.fetch;
+    if (!doFetch)
+        throw new Error('No fetch implementation available: pass one in options.fetch');
+    async function request(method, path, body) {
+        const headers = {
+            Authorization: `Bearer ${options.token}`,
+            Accept: 'application/vnd.api+json',
+        };
+        if (body !== undefined)
+            headers['Content-Type'] = 'application/json';
+        const res = await doFetch(`${base}/api/v1${path}`, {
+            method,
+            headers,
+            ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+        });
+        if (!res.ok) {
+            let detail = '';
+            try {
+                detail = (await res.text()).slice(0, 300);
+            }
+            catch {
+                // ignore
+            }
+            throw new FireflyApiError(`Firefly API ${method} ${path} failed: ${res.status} ${res.statusText}${detail ? ` — ${detail}` : ''}`, res.status, path);
+        }
+        if (res.status === 204)
+            return undefined;
+        return (await res.json());
+    }
+    return {
+        get: (path) => request('GET', path),
+        put: (path, body) => request('PUT', path, body),
+        post: (path, body) => request('POST', path, body),
+        async getAll(path) {
+            const sep = path.includes('?') ? '&' : '?';
+            const out = [];
+            for (let page = 1;; page++) {
+                const res = await request('GET', `${path}${sep}limit=${PAGE_LIMIT}&page=${page}`);
+                out.push(...(res.data ?? []));
+                const totalPages = res.meta?.pagination?.total_pages ?? 1;
+                if (page >= totalPages || (res.data ?? []).length === 0)
+                    break;
+            }
+            return out;
+        },
+    };
+}
+async function getPreference(client, name) {
+    try {
+        const res = await client.get(`/preferences/${encodeURIComponent(name)}`);
+        return res?.data?.attributes?.data ?? null;
+    }
+    catch (err) {
+        if (err instanceof FireflyApiError && err.status === 404)
+            return null;
+        throw err;
+    }
+}
+async function putPreference(client, name, data) {
+    try {
+        await client.put(`/preferences/${encodeURIComponent(name)}`, { data });
+    }
+    catch (err) {
+        if (err instanceof FireflyApiError && err.status === 404) {
+            await client.post('/preferences', { name, data });
+            return;
+        }
+        throw err;
+    }
+}
+export class InvalidDocumentError extends Error {
+    constructor(message) {
+        super(message);
+        this.name = 'InvalidDocumentError';
+    }
+}
+export class RevConflictError extends Error {
+    expectedRev;
+    currentRev;
+    constructor(expectedRev, currentRev) {
+        super(`Revision conflict: expected rev ${expectedRev} but the stored document is at rev ${currentRev}`);
+        this.expectedRev = expectedRev;
+        this.currentRev = currentRev;
+        this.name = 'RevConflictError';
+    }
+}
+export class DocumentTooLargeError extends Error {
+    bytes;
+    limit;
+    constructor(bytes, limit = MAX_ITEMS_BYTES) {
+        super(`Projection items document is ${bytes} bytes; the limit is ${limit} bytes. Archive or delete old items.`);
+        this.bytes = bytes;
+        this.limit = limit;
+        this.name = 'DocumentTooLargeError';
+    }
+}
+function parseItemsDoc(raw) {
+    const res = ItemsDocSchema.safeParse(raw);
+    if (!res.success) {
+        const detail = res.error.issues
+            .slice(0, 10)
+            .map((i) => `${i.path.join('.') || '(doc)'}: ${i.message}`)
+            .join('; ');
+        throw new InvalidDocumentError(`Invalid ${ITEMS_PREFERENCE} document: ${detail}`);
+    }
+    return res.data;
+}
+/** Reads the items document; returns an empty document (rev 0) when the preference does not exist. */
+export async function readItems(client) {
+    const raw = await getPreference(client, ITEMS_PREFERENCE);
+    if (raw === null)
+        return emptyItemsDoc();
+    return parseItemsDoc(raw);
+}
+/** UTF-8 size of the serialized document. */
+export function serializedSize(doc) {
+    const s = JSON.stringify(doc);
+    let bytes = 0;
+    for (let i = 0; i < s.length; i++) {
+        const c = s.charCodeAt(i);
+        if (c < 0x80)
+            bytes += 1;
+        else if (c < 0x800)
+            bytes += 2;
+        else if (c >= 0xd800 && c <= 0xdbff && i + 1 < s.length) {
+            bytes += 4;
+            i++;
+        }
+        else
+            bytes += 3;
+    }
+    return bytes;
+}
+/**
+ * Saves the items document with optimistic concurrency: throws
+ * `RevConflictError` if the stored rev is not `expectedRev`, validates, checks
+ * the size limit and saves with `rev = expectedRev + 1`.
+ */
+export async function writeItems(client, doc, expectedRev, options = {}) {
+    const current = await readItems(client);
+    if (current.rev !== expectedRev)
+        throw new RevConflictError(expectedRev, current.rev);
+    const next = parseItemsDoc({
+        ...doc,
+        version: 1,
+        rev: expectedRev + 1,
+        updatedAt: options.now ?? new Date().toISOString(),
+    });
+    const bytes = serializedSize(next);
+    if (bytes > MAX_ITEMS_BYTES)
+        throw new DocumentTooLargeError(bytes);
+    await putPreference(client, ITEMS_PREFERENCE, next);
+    return next;
+}
+/** Reads the configuration tolerantly (defaults for missing fields or a missing preference). */
+export async function readConfig(client) {
+    return parseConfig(await getPreference(client, CONFIG_PREFERENCE));
+}
+/** Validates (strictly) and saves the configuration. */
+export async function writeConfig(client, config) {
+    const res = CashflowConfigSchema.safeParse({ ...config, version: 1 });
+    if (!res.success) {
+        const detail = res.error.issues.map((i) => `${i.path.join('.') || '(config)'}: ${i.message}`).join('; ');
+        throw new InvalidDocumentError(`Invalid ${CONFIG_PREFERENCE}: ${detail}`);
+    }
+    await putPreference(client, CONFIG_PREFERENCE, res.data);
+    return res.data;
+}
+function num(v) {
+    if (v === null || v === undefined || v === '')
+        return null;
+    const n = typeof v === 'number' ? v : parseFloat(v);
+    return Number.isFinite(n) ? n : null;
+}
+function str(v) {
+    return v === null || v === undefined || v === '' ? null : String(v);
+}
+export function mapAccount(raw, type, primary) {
+    const a = raw.attributes;
+    return {
+        id: String(raw.id),
+        name: a.name,
+        type,
+        role: a.account_role ?? null,
+        active: a.active ?? true,
+        currentBalance: num(a.current_balance) ?? 0,
+        currency: a.currency_code ?? primary,
+        pcCurrentBalance: num(a.pc_current_balance),
+        liabilityType: a.liability_type ?? null,
+    };
+}
+export function mapBill(raw, primary) {
+    const a = raw.attributes;
+    return {
+        id: String(raw.id),
+        name: a.name,
+        active: a.active ?? true,
+        currency: a.currency_code ?? primary,
+        amountMin: num(a.amount_min) ?? 0,
+        amountMax: num(a.amount_max) ?? 0,
+        pcAmountMin: num(a.pc_amount_min),
+        pcAmountMax: num(a.pc_amount_max),
+        startDate: toDateOnly(a.date ?? ''),
+        repeatFreq: a.repeat_freq ?? 'monthly',
+        skip: num(a.skip) ?? 0,
+        endDate: a.end_date ? toDateOnly(a.end_date) : null,
+        extensionDate: a.extension_date ? toDateOnly(a.extension_date) : null,
+        paidDatesThisMonth: (a.paid_dates ?? []).filter((p) => p.date).map((p) => toDateOnly(p.date)),
+    };
+}
+/** Flattens the splits of transaction groups into history transactions. */
+export function flattenTransactions(groups, primary) {
+    const out = [];
+    for (const g of groups) {
+        for (const s of g.attributes.transactions ?? []) {
+            if (s.type !== 'withdrawal' && s.type !== 'deposit')
+                continue;
+            out.push({
+                journalId: str(s.transaction_journal_id) ?? '',
+                groupId: String(g.id),
+                type: s.type,
+                date: toDateOnly(s.date),
+                amount: Math.abs(num(s.amount) ?? 0),
+                currency: s.currency_code ?? primary,
+                pcAmount: num(s.pc_amount) === null ? null : Math.abs(num(s.pc_amount)),
+                category: s.category_name ?? null,
+                billId: str(s.bill_id),
+                sourceId: str(s.source_id),
+                sourceType: s.source_type ?? null,
+                destinationId: str(s.destination_id),
+                destinationType: s.destination_type ?? null,
+                description: s.description ?? '',
+            });
+        }
+    }
+    return out;
+}
+function localToday() {
+    const d = new Date();
+    return formatDate(d.getFullYear(), d.getMonth() + 1, d.getDate());
+}
+async function fetchLatestRate(client, primary, code) {
+    let res;
+    try {
+        res = await client.get(`/exchange-rates/${encodeURIComponent(primary)}/${encodeURIComponent(code)}?limit=50&page=1`);
+    }
+    catch (err) {
+        if (err instanceof FireflyApiError && err.status === 404)
+            return null;
+        throw err;
+    }
+    const valid = (res.data ?? []).filter((r) => {
+        const rate = num(r.attributes.rate);
+        return rate !== null && rate > 0;
+    });
+    if (valid.length === 0)
+        return null;
+    const latest = valid.reduce((a, b) => (b.attributes.date > a.attributes.date ? b : a));
+    return { factor: 1 / num(latest.attributes.rate), date: toDateOnly(latest.attributes.date) };
+}
+/** Loads everything `computeProjection` needs from the Firefly III API. */
+export async function loadProjectionData(options) {
+    const client = createFireflyClient(options);
+    const today = options.today ?? localToday();
+    parseDate(today);
+    const curMonth = monthOf(today);
+    const [config, itemsDoc, currencies, assets, liabilities, bills] = await Promise.all([
+        options.config ? Promise.resolve(options.config) : readConfig(client),
+        readItems(client),
+        client.getAll('/currencies'),
+        client.getAll('/accounts?type=asset'),
+        client.getAll('/accounts?type=liabilities'),
+        client.getAll(`/bills?start=${firstDayOfMonth(curMonth)}&end=${lastDayOfMonth(curMonth)}`),
+    ]);
+    const primaryRaw = currencies.find((c) => c.attributes.primary === true);
+    if (!primaryRaw)
+        throw new Error('Firefly has no primary currency (attributes.primary)');
+    const currency = {
+        code: primaryRaw.attributes.code,
+        decimalPlaces: primaryRaw.attributes.decimal_places ?? 2,
+    };
+    const primary = currency.code;
+    const historyFrom = firstDayOfMonth(addMonthsToMonth(curMonth, -config.historyMonths));
+    const [withdrawals, deposits] = await Promise.all([
+        client.getAll(`/transactions?type=withdrawal&start=${historyFrom}&end=${today}`),
+        client.getAll(`/transactions?type=deposit&start=${historyFrom}&end=${today}`),
+    ]);
+    const accounts = [
+        ...assets.map((a) => mapAccount(a, 'asset', primary)),
+        ...liabilities.map((a) => mapAccount(a, 'liabilities', primary)),
+    ];
+    const billInputs = bills.map((b) => mapBill(b, primary));
+    const transactions = [...flattenTransactions(withdrawals, primary), ...flattenTransactions(deposits, primary)];
+    // Currencies that need a factor.
+    const needed = new Set();
+    for (const a of accounts)
+        needed.add(a.currency);
+    for (const b of billInputs)
+        needed.add(b.currency);
+    for (const i of itemsDoc.items)
+        if (i.currency)
+            needed.add(i.currency);
+    for (const t of transactions)
+        if (t.pcAmount === null)
+            needed.add(t.currency);
+    needed.delete(primary);
+    const ratesUsed = {};
+    for (const [code, factor] of Object.entries(config.fxOverrides)) {
+        if (code !== primary)
+            ratesUsed[code] = { factor, date: null, source: 'override' };
+    }
+    const toFetch = [...needed].filter((c) => !ratesUsed[c]).sort();
+    const fetched = await Promise.all(toFetch.map((code) => fetchLatestRate(client, primary, code)));
+    const missingRates = [];
+    toFetch.forEach((code, i) => {
+        const r = fetched[i];
+        if (r)
+            ratesUsed[code] = { factor: r.factor, date: r.date, source: 'firefly' };
+        else
+            missingRates.push(code);
+    });
+    return {
+        today,
+        currency,
+        accounts,
+        bills: billInputs,
+        transactions,
+        ratesUsed,
+        missingRates,
+        itemsDoc,
+        config,
+        historyRange: { from: historyFrom, to: today },
+    };
+}

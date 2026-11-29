@@ -1,0 +1,1876 @@
+import { z } from 'zod';
+/** Firefly preference that stores the projection items document. */
+export declare const ITEMS_PREFERENCE = "costExplorer.projectionItems";
+/** Firefly preference that stores the cash-flow configuration. */
+export declare const CONFIG_PREFERENCE = "costExplorer.cashflow";
+/** Maximum serialized size of the items document (Firefly column is 64 KB). */
+export declare const MAX_ITEMS_BYTES = 60000;
+/** Page size used when paginating the Firefly API. */
+export declare const PAGE_LIMIT = 500;
+/** Days of tolerance for `possiblyPaid` (window and date distance). */
+export declare const POSSIBLY_PAID_DAYS = 5;
+/** Relative amount tolerance for `possiblyPaid`. */
+export declare const POSSIBLY_PAID_TOLERANCE = 0.02;
+/** Remaining debt at or below this is considered paid off. */
+export declare const PAYOFF_EPSILON = 0.005;
+/** Row label used for transactions without category. */
+export declare const UNCATEGORIZED = "(sin categor\u00EDa)";
+/** Destination/source account types treated as debt (never variable spending or income). */
+export declare const DEBT_ACCOUNT_TYPES: readonly string[];
+export declare const DEFAULT_CONFIG: {
+    version: 1;
+    horizonMonths: number;
+    historyMonths: number;
+    excludedCategories: string[];
+    subscriptionOnlyCategories: string[];
+    excludedAccountIds: string[];
+    debtLinks: {
+        liabilityId: string;
+        billId: string;
+    }[];
+    fxOverrides: Record<string, number>;
+    rangeMode: "min" | "mid" | "max";
+};
+/** Returns a fresh copy of the default configuration. */
+export declare function defaultConfig(): CashflowConfig;
+/** An empty items document (what `readItems` returns when the preference does not exist). */
+export declare function emptyItemsDoc(): ItemsDoc;
+export declare const DateSchema: z.ZodEffects<z.ZodString, string, string>;
+export declare const MonthSchema: z.ZodEffects<z.ZodString, string, string>;
+export declare const CurrencyCodeSchema: z.ZodString;
+export declare const ItemIdSchema: z.ZodString;
+export declare const RangeModeSchema: z.ZodEnum<["min", "mid", "max"]>;
+export type RangeMode = z.infer<typeof RangeModeSchema>;
+export declare const RangeSchema: z.ZodEffects<z.ZodObject<{
+    min: z.ZodNumber;
+    max: z.ZodNumber;
+}, "strip", z.ZodTypeAny, {
+    min: number;
+    max: number;
+}, {
+    min: number;
+    max: number;
+}>, {
+    min: number;
+    max: number;
+}, {
+    min: number;
+    max: number;
+}>;
+export type Range = z.infer<typeof RangeSchema>;
+export declare const PaymentItemSchema: z.ZodObject<{
+    kind: z.ZodLiteral<"payment">;
+    status: z.ZodEnum<["estimated", "fixed", "partial", "paid"]>;
+    date: z.ZodEffects<z.ZodString, string, string>;
+    amount: z.ZodNumber;
+    currency: z.ZodString;
+    description: z.ZodString;
+    category: z.ZodOptional<z.ZodString>;
+    sourceAccountId: z.ZodOptional<z.ZodString>;
+    range: z.ZodOptional<z.ZodEffects<z.ZodObject<{
+        min: z.ZodNumber;
+        max: z.ZodNumber;
+    }, "strip", z.ZodTypeAny, {
+        min: number;
+        max: number;
+    }, {
+        min: number;
+        max: number;
+    }>, {
+        min: number;
+        max: number;
+    }, {
+        min: number;
+        max: number;
+    }>>;
+    tax: z.ZodOptional<z.ZodObject<{
+        model: z.ZodString;
+        period: z.ZodString;
+        file: z.ZodOptional<z.ZodString>;
+    }, "strip", z.ZodTypeAny, {
+        model: string;
+        period: string;
+        file?: string | undefined;
+    }, {
+        model: string;
+        period: string;
+        file?: string | undefined;
+    }>>;
+    series: z.ZodOptional<z.ZodEffects<z.ZodObject<{
+        id: z.ZodString;
+        n: z.ZodNumber;
+        of: z.ZodNumber;
+    }, "strip", z.ZodTypeAny, {
+        id: string;
+        n: number;
+        of: number;
+    }, {
+        id: string;
+        n: number;
+        of: number;
+    }>, {
+        id: string;
+        n: number;
+        of: number;
+    }, {
+        id: string;
+        n: number;
+        of: number;
+    }>>;
+    debtGroup: z.ZodOptional<z.ZodString>;
+    paidJournals: z.ZodOptional<z.ZodArray<z.ZodString, "many">>;
+    paidAmount: z.ZodOptional<z.ZodNumber>;
+    id: z.ZodString;
+    notes: z.ZodOptional<z.ZodString>;
+    createdAt: z.ZodOptional<z.ZodString>;
+    updatedAt: z.ZodOptional<z.ZodString>;
+}, "strip", z.ZodTypeAny, {
+    status: "estimated" | "fixed" | "partial" | "paid";
+    date: string;
+    kind: "payment";
+    amount: number;
+    currency: string;
+    description: string;
+    id: string;
+    category?: string | undefined;
+    sourceAccountId?: string | undefined;
+    range?: {
+        min: number;
+        max: number;
+    } | undefined;
+    tax?: {
+        model: string;
+        period: string;
+        file?: string | undefined;
+    } | undefined;
+    series?: {
+        id: string;
+        n: number;
+        of: number;
+    } | undefined;
+    debtGroup?: string | undefined;
+    paidJournals?: string[] | undefined;
+    paidAmount?: number | undefined;
+    notes?: string | undefined;
+    createdAt?: string | undefined;
+    updatedAt?: string | undefined;
+}, {
+    status: "estimated" | "fixed" | "partial" | "paid";
+    date: string;
+    kind: "payment";
+    amount: number;
+    currency: string;
+    description: string;
+    id: string;
+    category?: string | undefined;
+    sourceAccountId?: string | undefined;
+    range?: {
+        min: number;
+        max: number;
+    } | undefined;
+    tax?: {
+        model: string;
+        period: string;
+        file?: string | undefined;
+    } | undefined;
+    series?: {
+        id: string;
+        n: number;
+        of: number;
+    } | undefined;
+    debtGroup?: string | undefined;
+    paidJournals?: string[] | undefined;
+    paidAmount?: number | undefined;
+    notes?: string | undefined;
+    createdAt?: string | undefined;
+    updatedAt?: string | undefined;
+}>;
+export type PaymentItem = z.infer<typeof PaymentItemSchema>;
+export declare const IncomeItemSchema: z.ZodObject<{
+    kind: z.ZodLiteral<"income">;
+    status: z.ZodEnum<["estimated", "fixed", "paid"]>;
+    date: z.ZodEffects<z.ZodString, string, string>;
+    amount: z.ZodNumber;
+    currency: z.ZodString;
+    description: z.ZodString;
+    category: z.ZodOptional<z.ZodString>;
+    destinationAccountId: z.ZodOptional<z.ZodString>;
+    repeat: z.ZodOptional<z.ZodObject<{
+        every: z.ZodEnum<["month", "quarter", "year"]>;
+        until: z.ZodOptional<z.ZodNullable<z.ZodEffects<z.ZodString, string, string>>>;
+    }, "strip", z.ZodTypeAny, {
+        every: "month" | "quarter" | "year";
+        until?: string | null | undefined;
+    }, {
+        every: "month" | "quarter" | "year";
+        until?: string | null | undefined;
+    }>>;
+    paidJournals: z.ZodOptional<z.ZodArray<z.ZodString, "many">>;
+    id: z.ZodString;
+    notes: z.ZodOptional<z.ZodString>;
+    createdAt: z.ZodOptional<z.ZodString>;
+    updatedAt: z.ZodOptional<z.ZodString>;
+}, "strip", z.ZodTypeAny, {
+    status: "estimated" | "fixed" | "paid";
+    date: string;
+    kind: "income";
+    amount: number;
+    currency: string;
+    description: string;
+    id: string;
+    category?: string | undefined;
+    paidJournals?: string[] | undefined;
+    notes?: string | undefined;
+    createdAt?: string | undefined;
+    updatedAt?: string | undefined;
+    destinationAccountId?: string | undefined;
+    repeat?: {
+        every: "month" | "quarter" | "year";
+        until?: string | null | undefined;
+    } | undefined;
+}, {
+    status: "estimated" | "fixed" | "paid";
+    date: string;
+    kind: "income";
+    amount: number;
+    currency: string;
+    description: string;
+    id: string;
+    category?: string | undefined;
+    paidJournals?: string[] | undefined;
+    notes?: string | undefined;
+    createdAt?: string | undefined;
+    updatedAt?: string | undefined;
+    destinationAccountId?: string | undefined;
+    repeat?: {
+        every: "month" | "quarter" | "year";
+        until?: string | null | undefined;
+    } | undefined;
+}>;
+export type IncomeItem = z.infer<typeof IncomeItemSchema>;
+export declare const CategoryOverrideItemSchema: z.ZodObject<{
+    kind: z.ZodLiteral<"categoryOverride">;
+    status: z.ZodEnum<["estimated", "fixed"]>;
+    category: z.ZodString;
+    from: z.ZodEffects<z.ZodString, string, string>;
+    to: z.ZodOptional<z.ZodEffects<z.ZodString, string, string>>;
+    amount: z.ZodNumber;
+    currency: z.ZodString;
+    description: z.ZodOptional<z.ZodString>;
+    id: z.ZodString;
+    notes: z.ZodOptional<z.ZodString>;
+    createdAt: z.ZodOptional<z.ZodString>;
+    updatedAt: z.ZodOptional<z.ZodString>;
+}, "strip", z.ZodTypeAny, {
+    status: "estimated" | "fixed";
+    kind: "categoryOverride";
+    amount: number;
+    currency: string;
+    category: string;
+    id: string;
+    from: string;
+    description?: string | undefined;
+    notes?: string | undefined;
+    createdAt?: string | undefined;
+    updatedAt?: string | undefined;
+    to?: string | undefined;
+}, {
+    status: "estimated" | "fixed";
+    kind: "categoryOverride";
+    amount: number;
+    currency: string;
+    category: string;
+    id: string;
+    from: string;
+    description?: string | undefined;
+    notes?: string | undefined;
+    createdAt?: string | undefined;
+    updatedAt?: string | undefined;
+    to?: string | undefined;
+}>;
+export type CategoryOverrideItem = z.infer<typeof CategoryOverrideItemSchema>;
+export declare const BillAdjustmentItemSchema: z.ZodObject<{
+    kind: z.ZodLiteral<"billAdjustment">;
+    status: z.ZodEnum<["estimated", "fixed"]>;
+    billId: z.ZodString;
+    from: z.ZodEffects<z.ZodString, string, string>;
+    until: z.ZodOptional<z.ZodEffects<z.ZodString, string, string>>;
+    amount: z.ZodNumber;
+    currency: z.ZodOptional<z.ZodString>;
+    range: z.ZodOptional<z.ZodEffects<z.ZodObject<{
+        min: z.ZodNumber;
+        max: z.ZodNumber;
+    }, "strip", z.ZodTypeAny, {
+        min: number;
+        max: number;
+    }, {
+        min: number;
+        max: number;
+    }>, {
+        min: number;
+        max: number;
+    }, {
+        min: number;
+        max: number;
+    }>>;
+    provisional: z.ZodOptional<z.ZodBoolean>;
+    description: z.ZodOptional<z.ZodString>;
+    id: z.ZodString;
+    notes: z.ZodOptional<z.ZodString>;
+    createdAt: z.ZodOptional<z.ZodString>;
+    updatedAt: z.ZodOptional<z.ZodString>;
+}, "strip", z.ZodTypeAny, {
+    status: "estimated" | "fixed";
+    billId: string;
+    kind: "billAdjustment";
+    amount: number;
+    id: string;
+    from: string;
+    currency?: string | undefined;
+    description?: string | undefined;
+    range?: {
+        min: number;
+        max: number;
+    } | undefined;
+    notes?: string | undefined;
+    createdAt?: string | undefined;
+    updatedAt?: string | undefined;
+    until?: string | undefined;
+    provisional?: boolean | undefined;
+}, {
+    status: "estimated" | "fixed";
+    billId: string;
+    kind: "billAdjustment";
+    amount: number;
+    id: string;
+    from: string;
+    currency?: string | undefined;
+    description?: string | undefined;
+    range?: {
+        min: number;
+        max: number;
+    } | undefined;
+    notes?: string | undefined;
+    createdAt?: string | undefined;
+    updatedAt?: string | undefined;
+    until?: string | undefined;
+    provisional?: boolean | undefined;
+}>;
+export type BillAdjustmentItem = z.infer<typeof BillAdjustmentItemSchema>;
+export declare const ItemSchema: z.ZodEffects<z.ZodDiscriminatedUnion<"kind", [z.ZodObject<{
+    kind: z.ZodLiteral<"payment">;
+    status: z.ZodEnum<["estimated", "fixed", "partial", "paid"]>;
+    date: z.ZodEffects<z.ZodString, string, string>;
+    amount: z.ZodNumber;
+    currency: z.ZodString;
+    description: z.ZodString;
+    category: z.ZodOptional<z.ZodString>;
+    sourceAccountId: z.ZodOptional<z.ZodString>;
+    range: z.ZodOptional<z.ZodEffects<z.ZodObject<{
+        min: z.ZodNumber;
+        max: z.ZodNumber;
+    }, "strip", z.ZodTypeAny, {
+        min: number;
+        max: number;
+    }, {
+        min: number;
+        max: number;
+    }>, {
+        min: number;
+        max: number;
+    }, {
+        min: number;
+        max: number;
+    }>>;
+    tax: z.ZodOptional<z.ZodObject<{
+        model: z.ZodString;
+        period: z.ZodString;
+        file: z.ZodOptional<z.ZodString>;
+    }, "strip", z.ZodTypeAny, {
+        model: string;
+        period: string;
+        file?: string | undefined;
+    }, {
+        model: string;
+        period: string;
+        file?: string | undefined;
+    }>>;
+    series: z.ZodOptional<z.ZodEffects<z.ZodObject<{
+        id: z.ZodString;
+        n: z.ZodNumber;
+        of: z.ZodNumber;
+    }, "strip", z.ZodTypeAny, {
+        id: string;
+        n: number;
+        of: number;
+    }, {
+        id: string;
+        n: number;
+        of: number;
+    }>, {
+        id: string;
+        n: number;
+        of: number;
+    }, {
+        id: string;
+        n: number;
+        of: number;
+    }>>;
+    debtGroup: z.ZodOptional<z.ZodString>;
+    paidJournals: z.ZodOptional<z.ZodArray<z.ZodString, "many">>;
+    paidAmount: z.ZodOptional<z.ZodNumber>;
+    id: z.ZodString;
+    notes: z.ZodOptional<z.ZodString>;
+    createdAt: z.ZodOptional<z.ZodString>;
+    updatedAt: z.ZodOptional<z.ZodString>;
+}, "strip", z.ZodTypeAny, {
+    status: "estimated" | "fixed" | "partial" | "paid";
+    date: string;
+    kind: "payment";
+    amount: number;
+    currency: string;
+    description: string;
+    id: string;
+    category?: string | undefined;
+    sourceAccountId?: string | undefined;
+    range?: {
+        min: number;
+        max: number;
+    } | undefined;
+    tax?: {
+        model: string;
+        period: string;
+        file?: string | undefined;
+    } | undefined;
+    series?: {
+        id: string;
+        n: number;
+        of: number;
+    } | undefined;
+    debtGroup?: string | undefined;
+    paidJournals?: string[] | undefined;
+    paidAmount?: number | undefined;
+    notes?: string | undefined;
+    createdAt?: string | undefined;
+    updatedAt?: string | undefined;
+}, {
+    status: "estimated" | "fixed" | "partial" | "paid";
+    date: string;
+    kind: "payment";
+    amount: number;
+    currency: string;
+    description: string;
+    id: string;
+    category?: string | undefined;
+    sourceAccountId?: string | undefined;
+    range?: {
+        min: number;
+        max: number;
+    } | undefined;
+    tax?: {
+        model: string;
+        period: string;
+        file?: string | undefined;
+    } | undefined;
+    series?: {
+        id: string;
+        n: number;
+        of: number;
+    } | undefined;
+    debtGroup?: string | undefined;
+    paidJournals?: string[] | undefined;
+    paidAmount?: number | undefined;
+    notes?: string | undefined;
+    createdAt?: string | undefined;
+    updatedAt?: string | undefined;
+}>, z.ZodObject<{
+    kind: z.ZodLiteral<"income">;
+    status: z.ZodEnum<["estimated", "fixed", "paid"]>;
+    date: z.ZodEffects<z.ZodString, string, string>;
+    amount: z.ZodNumber;
+    currency: z.ZodString;
+    description: z.ZodString;
+    category: z.ZodOptional<z.ZodString>;
+    destinationAccountId: z.ZodOptional<z.ZodString>;
+    repeat: z.ZodOptional<z.ZodObject<{
+        every: z.ZodEnum<["month", "quarter", "year"]>;
+        until: z.ZodOptional<z.ZodNullable<z.ZodEffects<z.ZodString, string, string>>>;
+    }, "strip", z.ZodTypeAny, {
+        every: "month" | "quarter" | "year";
+        until?: string | null | undefined;
+    }, {
+        every: "month" | "quarter" | "year";
+        until?: string | null | undefined;
+    }>>;
+    paidJournals: z.ZodOptional<z.ZodArray<z.ZodString, "many">>;
+    id: z.ZodString;
+    notes: z.ZodOptional<z.ZodString>;
+    createdAt: z.ZodOptional<z.ZodString>;
+    updatedAt: z.ZodOptional<z.ZodString>;
+}, "strip", z.ZodTypeAny, {
+    status: "estimated" | "fixed" | "paid";
+    date: string;
+    kind: "income";
+    amount: number;
+    currency: string;
+    description: string;
+    id: string;
+    category?: string | undefined;
+    paidJournals?: string[] | undefined;
+    notes?: string | undefined;
+    createdAt?: string | undefined;
+    updatedAt?: string | undefined;
+    destinationAccountId?: string | undefined;
+    repeat?: {
+        every: "month" | "quarter" | "year";
+        until?: string | null | undefined;
+    } | undefined;
+}, {
+    status: "estimated" | "fixed" | "paid";
+    date: string;
+    kind: "income";
+    amount: number;
+    currency: string;
+    description: string;
+    id: string;
+    category?: string | undefined;
+    paidJournals?: string[] | undefined;
+    notes?: string | undefined;
+    createdAt?: string | undefined;
+    updatedAt?: string | undefined;
+    destinationAccountId?: string | undefined;
+    repeat?: {
+        every: "month" | "quarter" | "year";
+        until?: string | null | undefined;
+    } | undefined;
+}>, z.ZodObject<{
+    kind: z.ZodLiteral<"categoryOverride">;
+    status: z.ZodEnum<["estimated", "fixed"]>;
+    category: z.ZodString;
+    from: z.ZodEffects<z.ZodString, string, string>;
+    to: z.ZodOptional<z.ZodEffects<z.ZodString, string, string>>;
+    amount: z.ZodNumber;
+    currency: z.ZodString;
+    description: z.ZodOptional<z.ZodString>;
+    id: z.ZodString;
+    notes: z.ZodOptional<z.ZodString>;
+    createdAt: z.ZodOptional<z.ZodString>;
+    updatedAt: z.ZodOptional<z.ZodString>;
+}, "strip", z.ZodTypeAny, {
+    status: "estimated" | "fixed";
+    kind: "categoryOverride";
+    amount: number;
+    currency: string;
+    category: string;
+    id: string;
+    from: string;
+    description?: string | undefined;
+    notes?: string | undefined;
+    createdAt?: string | undefined;
+    updatedAt?: string | undefined;
+    to?: string | undefined;
+}, {
+    status: "estimated" | "fixed";
+    kind: "categoryOverride";
+    amount: number;
+    currency: string;
+    category: string;
+    id: string;
+    from: string;
+    description?: string | undefined;
+    notes?: string | undefined;
+    createdAt?: string | undefined;
+    updatedAt?: string | undefined;
+    to?: string | undefined;
+}>, z.ZodObject<{
+    kind: z.ZodLiteral<"billAdjustment">;
+    status: z.ZodEnum<["estimated", "fixed"]>;
+    billId: z.ZodString;
+    from: z.ZodEffects<z.ZodString, string, string>;
+    until: z.ZodOptional<z.ZodEffects<z.ZodString, string, string>>;
+    amount: z.ZodNumber;
+    currency: z.ZodOptional<z.ZodString>;
+    range: z.ZodOptional<z.ZodEffects<z.ZodObject<{
+        min: z.ZodNumber;
+        max: z.ZodNumber;
+    }, "strip", z.ZodTypeAny, {
+        min: number;
+        max: number;
+    }, {
+        min: number;
+        max: number;
+    }>, {
+        min: number;
+        max: number;
+    }, {
+        min: number;
+        max: number;
+    }>>;
+    provisional: z.ZodOptional<z.ZodBoolean>;
+    description: z.ZodOptional<z.ZodString>;
+    id: z.ZodString;
+    notes: z.ZodOptional<z.ZodString>;
+    createdAt: z.ZodOptional<z.ZodString>;
+    updatedAt: z.ZodOptional<z.ZodString>;
+}, "strip", z.ZodTypeAny, {
+    status: "estimated" | "fixed";
+    billId: string;
+    kind: "billAdjustment";
+    amount: number;
+    id: string;
+    from: string;
+    currency?: string | undefined;
+    description?: string | undefined;
+    range?: {
+        min: number;
+        max: number;
+    } | undefined;
+    notes?: string | undefined;
+    createdAt?: string | undefined;
+    updatedAt?: string | undefined;
+    until?: string | undefined;
+    provisional?: boolean | undefined;
+}, {
+    status: "estimated" | "fixed";
+    billId: string;
+    kind: "billAdjustment";
+    amount: number;
+    id: string;
+    from: string;
+    currency?: string | undefined;
+    description?: string | undefined;
+    range?: {
+        min: number;
+        max: number;
+    } | undefined;
+    notes?: string | undefined;
+    createdAt?: string | undefined;
+    updatedAt?: string | undefined;
+    until?: string | undefined;
+    provisional?: boolean | undefined;
+}>]>, {
+    status: "estimated" | "fixed" | "partial" | "paid";
+    date: string;
+    kind: "payment";
+    amount: number;
+    currency: string;
+    description: string;
+    id: string;
+    category?: string | undefined;
+    sourceAccountId?: string | undefined;
+    range?: {
+        min: number;
+        max: number;
+    } | undefined;
+    tax?: {
+        model: string;
+        period: string;
+        file?: string | undefined;
+    } | undefined;
+    series?: {
+        id: string;
+        n: number;
+        of: number;
+    } | undefined;
+    debtGroup?: string | undefined;
+    paidJournals?: string[] | undefined;
+    paidAmount?: number | undefined;
+    notes?: string | undefined;
+    createdAt?: string | undefined;
+    updatedAt?: string | undefined;
+} | {
+    status: "estimated" | "fixed" | "paid";
+    date: string;
+    kind: "income";
+    amount: number;
+    currency: string;
+    description: string;
+    id: string;
+    category?: string | undefined;
+    paidJournals?: string[] | undefined;
+    notes?: string | undefined;
+    createdAt?: string | undefined;
+    updatedAt?: string | undefined;
+    destinationAccountId?: string | undefined;
+    repeat?: {
+        every: "month" | "quarter" | "year";
+        until?: string | null | undefined;
+    } | undefined;
+} | {
+    status: "estimated" | "fixed";
+    kind: "categoryOverride";
+    amount: number;
+    currency: string;
+    category: string;
+    id: string;
+    from: string;
+    description?: string | undefined;
+    notes?: string | undefined;
+    createdAt?: string | undefined;
+    updatedAt?: string | undefined;
+    to?: string | undefined;
+} | {
+    status: "estimated" | "fixed";
+    billId: string;
+    kind: "billAdjustment";
+    amount: number;
+    id: string;
+    from: string;
+    currency?: string | undefined;
+    description?: string | undefined;
+    range?: {
+        min: number;
+        max: number;
+    } | undefined;
+    notes?: string | undefined;
+    createdAt?: string | undefined;
+    updatedAt?: string | undefined;
+    until?: string | undefined;
+    provisional?: boolean | undefined;
+}, {
+    status: "estimated" | "fixed" | "partial" | "paid";
+    date: string;
+    kind: "payment";
+    amount: number;
+    currency: string;
+    description: string;
+    id: string;
+    category?: string | undefined;
+    sourceAccountId?: string | undefined;
+    range?: {
+        min: number;
+        max: number;
+    } | undefined;
+    tax?: {
+        model: string;
+        period: string;
+        file?: string | undefined;
+    } | undefined;
+    series?: {
+        id: string;
+        n: number;
+        of: number;
+    } | undefined;
+    debtGroup?: string | undefined;
+    paidJournals?: string[] | undefined;
+    paidAmount?: number | undefined;
+    notes?: string | undefined;
+    createdAt?: string | undefined;
+    updatedAt?: string | undefined;
+} | {
+    status: "estimated" | "fixed" | "paid";
+    date: string;
+    kind: "income";
+    amount: number;
+    currency: string;
+    description: string;
+    id: string;
+    category?: string | undefined;
+    paidJournals?: string[] | undefined;
+    notes?: string | undefined;
+    createdAt?: string | undefined;
+    updatedAt?: string | undefined;
+    destinationAccountId?: string | undefined;
+    repeat?: {
+        every: "month" | "quarter" | "year";
+        until?: string | null | undefined;
+    } | undefined;
+} | {
+    status: "estimated" | "fixed";
+    kind: "categoryOverride";
+    amount: number;
+    currency: string;
+    category: string;
+    id: string;
+    from: string;
+    description?: string | undefined;
+    notes?: string | undefined;
+    createdAt?: string | undefined;
+    updatedAt?: string | undefined;
+    to?: string | undefined;
+} | {
+    status: "estimated" | "fixed";
+    billId: string;
+    kind: "billAdjustment";
+    amount: number;
+    id: string;
+    from: string;
+    currency?: string | undefined;
+    description?: string | undefined;
+    range?: {
+        min: number;
+        max: number;
+    } | undefined;
+    notes?: string | undefined;
+    createdAt?: string | undefined;
+    updatedAt?: string | undefined;
+    until?: string | undefined;
+    provisional?: boolean | undefined;
+}>;
+export type Item = PaymentItem | IncomeItem | CategoryOverrideItem | BillAdjustmentItem;
+export type ItemKind = Item['kind'];
+export declare const ItemsDocSchema: z.ZodEffects<z.ZodObject<{
+    version: z.ZodLiteral<1>;
+    rev: z.ZodNumber;
+    updatedAt: z.ZodString;
+    items: z.ZodArray<z.ZodEffects<z.ZodDiscriminatedUnion<"kind", [z.ZodObject<{
+        kind: z.ZodLiteral<"payment">;
+        status: z.ZodEnum<["estimated", "fixed", "partial", "paid"]>;
+        date: z.ZodEffects<z.ZodString, string, string>;
+        amount: z.ZodNumber;
+        currency: z.ZodString;
+        description: z.ZodString;
+        category: z.ZodOptional<z.ZodString>;
+        sourceAccountId: z.ZodOptional<z.ZodString>;
+        range: z.ZodOptional<z.ZodEffects<z.ZodObject<{
+            min: z.ZodNumber;
+            max: z.ZodNumber;
+        }, "strip", z.ZodTypeAny, {
+            min: number;
+            max: number;
+        }, {
+            min: number;
+            max: number;
+        }>, {
+            min: number;
+            max: number;
+        }, {
+            min: number;
+            max: number;
+        }>>;
+        tax: z.ZodOptional<z.ZodObject<{
+            model: z.ZodString;
+            period: z.ZodString;
+            file: z.ZodOptional<z.ZodString>;
+        }, "strip", z.ZodTypeAny, {
+            model: string;
+            period: string;
+            file?: string | undefined;
+        }, {
+            model: string;
+            period: string;
+            file?: string | undefined;
+        }>>;
+        series: z.ZodOptional<z.ZodEffects<z.ZodObject<{
+            id: z.ZodString;
+            n: z.ZodNumber;
+            of: z.ZodNumber;
+        }, "strip", z.ZodTypeAny, {
+            id: string;
+            n: number;
+            of: number;
+        }, {
+            id: string;
+            n: number;
+            of: number;
+        }>, {
+            id: string;
+            n: number;
+            of: number;
+        }, {
+            id: string;
+            n: number;
+            of: number;
+        }>>;
+        debtGroup: z.ZodOptional<z.ZodString>;
+        paidJournals: z.ZodOptional<z.ZodArray<z.ZodString, "many">>;
+        paidAmount: z.ZodOptional<z.ZodNumber>;
+        id: z.ZodString;
+        notes: z.ZodOptional<z.ZodString>;
+        createdAt: z.ZodOptional<z.ZodString>;
+        updatedAt: z.ZodOptional<z.ZodString>;
+    }, "strip", z.ZodTypeAny, {
+        status: "estimated" | "fixed" | "partial" | "paid";
+        date: string;
+        kind: "payment";
+        amount: number;
+        currency: string;
+        description: string;
+        id: string;
+        category?: string | undefined;
+        sourceAccountId?: string | undefined;
+        range?: {
+            min: number;
+            max: number;
+        } | undefined;
+        tax?: {
+            model: string;
+            period: string;
+            file?: string | undefined;
+        } | undefined;
+        series?: {
+            id: string;
+            n: number;
+            of: number;
+        } | undefined;
+        debtGroup?: string | undefined;
+        paidJournals?: string[] | undefined;
+        paidAmount?: number | undefined;
+        notes?: string | undefined;
+        createdAt?: string | undefined;
+        updatedAt?: string | undefined;
+    }, {
+        status: "estimated" | "fixed" | "partial" | "paid";
+        date: string;
+        kind: "payment";
+        amount: number;
+        currency: string;
+        description: string;
+        id: string;
+        category?: string | undefined;
+        sourceAccountId?: string | undefined;
+        range?: {
+            min: number;
+            max: number;
+        } | undefined;
+        tax?: {
+            model: string;
+            period: string;
+            file?: string | undefined;
+        } | undefined;
+        series?: {
+            id: string;
+            n: number;
+            of: number;
+        } | undefined;
+        debtGroup?: string | undefined;
+        paidJournals?: string[] | undefined;
+        paidAmount?: number | undefined;
+        notes?: string | undefined;
+        createdAt?: string | undefined;
+        updatedAt?: string | undefined;
+    }>, z.ZodObject<{
+        kind: z.ZodLiteral<"income">;
+        status: z.ZodEnum<["estimated", "fixed", "paid"]>;
+        date: z.ZodEffects<z.ZodString, string, string>;
+        amount: z.ZodNumber;
+        currency: z.ZodString;
+        description: z.ZodString;
+        category: z.ZodOptional<z.ZodString>;
+        destinationAccountId: z.ZodOptional<z.ZodString>;
+        repeat: z.ZodOptional<z.ZodObject<{
+            every: z.ZodEnum<["month", "quarter", "year"]>;
+            until: z.ZodOptional<z.ZodNullable<z.ZodEffects<z.ZodString, string, string>>>;
+        }, "strip", z.ZodTypeAny, {
+            every: "month" | "quarter" | "year";
+            until?: string | null | undefined;
+        }, {
+            every: "month" | "quarter" | "year";
+            until?: string | null | undefined;
+        }>>;
+        paidJournals: z.ZodOptional<z.ZodArray<z.ZodString, "many">>;
+        id: z.ZodString;
+        notes: z.ZodOptional<z.ZodString>;
+        createdAt: z.ZodOptional<z.ZodString>;
+        updatedAt: z.ZodOptional<z.ZodString>;
+    }, "strip", z.ZodTypeAny, {
+        status: "estimated" | "fixed" | "paid";
+        date: string;
+        kind: "income";
+        amount: number;
+        currency: string;
+        description: string;
+        id: string;
+        category?: string | undefined;
+        paidJournals?: string[] | undefined;
+        notes?: string | undefined;
+        createdAt?: string | undefined;
+        updatedAt?: string | undefined;
+        destinationAccountId?: string | undefined;
+        repeat?: {
+            every: "month" | "quarter" | "year";
+            until?: string | null | undefined;
+        } | undefined;
+    }, {
+        status: "estimated" | "fixed" | "paid";
+        date: string;
+        kind: "income";
+        amount: number;
+        currency: string;
+        description: string;
+        id: string;
+        category?: string | undefined;
+        paidJournals?: string[] | undefined;
+        notes?: string | undefined;
+        createdAt?: string | undefined;
+        updatedAt?: string | undefined;
+        destinationAccountId?: string | undefined;
+        repeat?: {
+            every: "month" | "quarter" | "year";
+            until?: string | null | undefined;
+        } | undefined;
+    }>, z.ZodObject<{
+        kind: z.ZodLiteral<"categoryOverride">;
+        status: z.ZodEnum<["estimated", "fixed"]>;
+        category: z.ZodString;
+        from: z.ZodEffects<z.ZodString, string, string>;
+        to: z.ZodOptional<z.ZodEffects<z.ZodString, string, string>>;
+        amount: z.ZodNumber;
+        currency: z.ZodString;
+        description: z.ZodOptional<z.ZodString>;
+        id: z.ZodString;
+        notes: z.ZodOptional<z.ZodString>;
+        createdAt: z.ZodOptional<z.ZodString>;
+        updatedAt: z.ZodOptional<z.ZodString>;
+    }, "strip", z.ZodTypeAny, {
+        status: "estimated" | "fixed";
+        kind: "categoryOverride";
+        amount: number;
+        currency: string;
+        category: string;
+        id: string;
+        from: string;
+        description?: string | undefined;
+        notes?: string | undefined;
+        createdAt?: string | undefined;
+        updatedAt?: string | undefined;
+        to?: string | undefined;
+    }, {
+        status: "estimated" | "fixed";
+        kind: "categoryOverride";
+        amount: number;
+        currency: string;
+        category: string;
+        id: string;
+        from: string;
+        description?: string | undefined;
+        notes?: string | undefined;
+        createdAt?: string | undefined;
+        updatedAt?: string | undefined;
+        to?: string | undefined;
+    }>, z.ZodObject<{
+        kind: z.ZodLiteral<"billAdjustment">;
+        status: z.ZodEnum<["estimated", "fixed"]>;
+        billId: z.ZodString;
+        from: z.ZodEffects<z.ZodString, string, string>;
+        until: z.ZodOptional<z.ZodEffects<z.ZodString, string, string>>;
+        amount: z.ZodNumber;
+        currency: z.ZodOptional<z.ZodString>;
+        range: z.ZodOptional<z.ZodEffects<z.ZodObject<{
+            min: z.ZodNumber;
+            max: z.ZodNumber;
+        }, "strip", z.ZodTypeAny, {
+            min: number;
+            max: number;
+        }, {
+            min: number;
+            max: number;
+        }>, {
+            min: number;
+            max: number;
+        }, {
+            min: number;
+            max: number;
+        }>>;
+        provisional: z.ZodOptional<z.ZodBoolean>;
+        description: z.ZodOptional<z.ZodString>;
+        id: z.ZodString;
+        notes: z.ZodOptional<z.ZodString>;
+        createdAt: z.ZodOptional<z.ZodString>;
+        updatedAt: z.ZodOptional<z.ZodString>;
+    }, "strip", z.ZodTypeAny, {
+        status: "estimated" | "fixed";
+        billId: string;
+        kind: "billAdjustment";
+        amount: number;
+        id: string;
+        from: string;
+        currency?: string | undefined;
+        description?: string | undefined;
+        range?: {
+            min: number;
+            max: number;
+        } | undefined;
+        notes?: string | undefined;
+        createdAt?: string | undefined;
+        updatedAt?: string | undefined;
+        until?: string | undefined;
+        provisional?: boolean | undefined;
+    }, {
+        status: "estimated" | "fixed";
+        billId: string;
+        kind: "billAdjustment";
+        amount: number;
+        id: string;
+        from: string;
+        currency?: string | undefined;
+        description?: string | undefined;
+        range?: {
+            min: number;
+            max: number;
+        } | undefined;
+        notes?: string | undefined;
+        createdAt?: string | undefined;
+        updatedAt?: string | undefined;
+        until?: string | undefined;
+        provisional?: boolean | undefined;
+    }>]>, {
+        status: "estimated" | "fixed" | "partial" | "paid";
+        date: string;
+        kind: "payment";
+        amount: number;
+        currency: string;
+        description: string;
+        id: string;
+        category?: string | undefined;
+        sourceAccountId?: string | undefined;
+        range?: {
+            min: number;
+            max: number;
+        } | undefined;
+        tax?: {
+            model: string;
+            period: string;
+            file?: string | undefined;
+        } | undefined;
+        series?: {
+            id: string;
+            n: number;
+            of: number;
+        } | undefined;
+        debtGroup?: string | undefined;
+        paidJournals?: string[] | undefined;
+        paidAmount?: number | undefined;
+        notes?: string | undefined;
+        createdAt?: string | undefined;
+        updatedAt?: string | undefined;
+    } | {
+        status: "estimated" | "fixed" | "paid";
+        date: string;
+        kind: "income";
+        amount: number;
+        currency: string;
+        description: string;
+        id: string;
+        category?: string | undefined;
+        paidJournals?: string[] | undefined;
+        notes?: string | undefined;
+        createdAt?: string | undefined;
+        updatedAt?: string | undefined;
+        destinationAccountId?: string | undefined;
+        repeat?: {
+            every: "month" | "quarter" | "year";
+            until?: string | null | undefined;
+        } | undefined;
+    } | {
+        status: "estimated" | "fixed";
+        kind: "categoryOverride";
+        amount: number;
+        currency: string;
+        category: string;
+        id: string;
+        from: string;
+        description?: string | undefined;
+        notes?: string | undefined;
+        createdAt?: string | undefined;
+        updatedAt?: string | undefined;
+        to?: string | undefined;
+    } | {
+        status: "estimated" | "fixed";
+        billId: string;
+        kind: "billAdjustment";
+        amount: number;
+        id: string;
+        from: string;
+        currency?: string | undefined;
+        description?: string | undefined;
+        range?: {
+            min: number;
+            max: number;
+        } | undefined;
+        notes?: string | undefined;
+        createdAt?: string | undefined;
+        updatedAt?: string | undefined;
+        until?: string | undefined;
+        provisional?: boolean | undefined;
+    }, {
+        status: "estimated" | "fixed" | "partial" | "paid";
+        date: string;
+        kind: "payment";
+        amount: number;
+        currency: string;
+        description: string;
+        id: string;
+        category?: string | undefined;
+        sourceAccountId?: string | undefined;
+        range?: {
+            min: number;
+            max: number;
+        } | undefined;
+        tax?: {
+            model: string;
+            period: string;
+            file?: string | undefined;
+        } | undefined;
+        series?: {
+            id: string;
+            n: number;
+            of: number;
+        } | undefined;
+        debtGroup?: string | undefined;
+        paidJournals?: string[] | undefined;
+        paidAmount?: number | undefined;
+        notes?: string | undefined;
+        createdAt?: string | undefined;
+        updatedAt?: string | undefined;
+    } | {
+        status: "estimated" | "fixed" | "paid";
+        date: string;
+        kind: "income";
+        amount: number;
+        currency: string;
+        description: string;
+        id: string;
+        category?: string | undefined;
+        paidJournals?: string[] | undefined;
+        notes?: string | undefined;
+        createdAt?: string | undefined;
+        updatedAt?: string | undefined;
+        destinationAccountId?: string | undefined;
+        repeat?: {
+            every: "month" | "quarter" | "year";
+            until?: string | null | undefined;
+        } | undefined;
+    } | {
+        status: "estimated" | "fixed";
+        kind: "categoryOverride";
+        amount: number;
+        currency: string;
+        category: string;
+        id: string;
+        from: string;
+        description?: string | undefined;
+        notes?: string | undefined;
+        createdAt?: string | undefined;
+        updatedAt?: string | undefined;
+        to?: string | undefined;
+    } | {
+        status: "estimated" | "fixed";
+        billId: string;
+        kind: "billAdjustment";
+        amount: number;
+        id: string;
+        from: string;
+        currency?: string | undefined;
+        description?: string | undefined;
+        range?: {
+            min: number;
+            max: number;
+        } | undefined;
+        notes?: string | undefined;
+        createdAt?: string | undefined;
+        updatedAt?: string | undefined;
+        until?: string | undefined;
+        provisional?: boolean | undefined;
+    }>, "many">;
+}, "strip", z.ZodTypeAny, {
+    version: 1;
+    updatedAt: string;
+    rev: number;
+    items: ({
+        status: "estimated" | "fixed" | "partial" | "paid";
+        date: string;
+        kind: "payment";
+        amount: number;
+        currency: string;
+        description: string;
+        id: string;
+        category?: string | undefined;
+        sourceAccountId?: string | undefined;
+        range?: {
+            min: number;
+            max: number;
+        } | undefined;
+        tax?: {
+            model: string;
+            period: string;
+            file?: string | undefined;
+        } | undefined;
+        series?: {
+            id: string;
+            n: number;
+            of: number;
+        } | undefined;
+        debtGroup?: string | undefined;
+        paidJournals?: string[] | undefined;
+        paidAmount?: number | undefined;
+        notes?: string | undefined;
+        createdAt?: string | undefined;
+        updatedAt?: string | undefined;
+    } | {
+        status: "estimated" | "fixed" | "paid";
+        date: string;
+        kind: "income";
+        amount: number;
+        currency: string;
+        description: string;
+        id: string;
+        category?: string | undefined;
+        paidJournals?: string[] | undefined;
+        notes?: string | undefined;
+        createdAt?: string | undefined;
+        updatedAt?: string | undefined;
+        destinationAccountId?: string | undefined;
+        repeat?: {
+            every: "month" | "quarter" | "year";
+            until?: string | null | undefined;
+        } | undefined;
+    } | {
+        status: "estimated" | "fixed";
+        kind: "categoryOverride";
+        amount: number;
+        currency: string;
+        category: string;
+        id: string;
+        from: string;
+        description?: string | undefined;
+        notes?: string | undefined;
+        createdAt?: string | undefined;
+        updatedAt?: string | undefined;
+        to?: string | undefined;
+    } | {
+        status: "estimated" | "fixed";
+        billId: string;
+        kind: "billAdjustment";
+        amount: number;
+        id: string;
+        from: string;
+        currency?: string | undefined;
+        description?: string | undefined;
+        range?: {
+            min: number;
+            max: number;
+        } | undefined;
+        notes?: string | undefined;
+        createdAt?: string | undefined;
+        updatedAt?: string | undefined;
+        until?: string | undefined;
+        provisional?: boolean | undefined;
+    })[];
+}, {
+    version: 1;
+    updatedAt: string;
+    rev: number;
+    items: ({
+        status: "estimated" | "fixed" | "partial" | "paid";
+        date: string;
+        kind: "payment";
+        amount: number;
+        currency: string;
+        description: string;
+        id: string;
+        category?: string | undefined;
+        sourceAccountId?: string | undefined;
+        range?: {
+            min: number;
+            max: number;
+        } | undefined;
+        tax?: {
+            model: string;
+            period: string;
+            file?: string | undefined;
+        } | undefined;
+        series?: {
+            id: string;
+            n: number;
+            of: number;
+        } | undefined;
+        debtGroup?: string | undefined;
+        paidJournals?: string[] | undefined;
+        paidAmount?: number | undefined;
+        notes?: string | undefined;
+        createdAt?: string | undefined;
+        updatedAt?: string | undefined;
+    } | {
+        status: "estimated" | "fixed" | "paid";
+        date: string;
+        kind: "income";
+        amount: number;
+        currency: string;
+        description: string;
+        id: string;
+        category?: string | undefined;
+        paidJournals?: string[] | undefined;
+        notes?: string | undefined;
+        createdAt?: string | undefined;
+        updatedAt?: string | undefined;
+        destinationAccountId?: string | undefined;
+        repeat?: {
+            every: "month" | "quarter" | "year";
+            until?: string | null | undefined;
+        } | undefined;
+    } | {
+        status: "estimated" | "fixed";
+        kind: "categoryOverride";
+        amount: number;
+        currency: string;
+        category: string;
+        id: string;
+        from: string;
+        description?: string | undefined;
+        notes?: string | undefined;
+        createdAt?: string | undefined;
+        updatedAt?: string | undefined;
+        to?: string | undefined;
+    } | {
+        status: "estimated" | "fixed";
+        billId: string;
+        kind: "billAdjustment";
+        amount: number;
+        id: string;
+        from: string;
+        currency?: string | undefined;
+        description?: string | undefined;
+        range?: {
+            min: number;
+            max: number;
+        } | undefined;
+        notes?: string | undefined;
+        createdAt?: string | undefined;
+        updatedAt?: string | undefined;
+        until?: string | undefined;
+        provisional?: boolean | undefined;
+    })[];
+}>, {
+    version: 1;
+    updatedAt: string;
+    rev: number;
+    items: ({
+        status: "estimated" | "fixed" | "partial" | "paid";
+        date: string;
+        kind: "payment";
+        amount: number;
+        currency: string;
+        description: string;
+        id: string;
+        category?: string | undefined;
+        sourceAccountId?: string | undefined;
+        range?: {
+            min: number;
+            max: number;
+        } | undefined;
+        tax?: {
+            model: string;
+            period: string;
+            file?: string | undefined;
+        } | undefined;
+        series?: {
+            id: string;
+            n: number;
+            of: number;
+        } | undefined;
+        debtGroup?: string | undefined;
+        paidJournals?: string[] | undefined;
+        paidAmount?: number | undefined;
+        notes?: string | undefined;
+        createdAt?: string | undefined;
+        updatedAt?: string | undefined;
+    } | {
+        status: "estimated" | "fixed" | "paid";
+        date: string;
+        kind: "income";
+        amount: number;
+        currency: string;
+        description: string;
+        id: string;
+        category?: string | undefined;
+        paidJournals?: string[] | undefined;
+        notes?: string | undefined;
+        createdAt?: string | undefined;
+        updatedAt?: string | undefined;
+        destinationAccountId?: string | undefined;
+        repeat?: {
+            every: "month" | "quarter" | "year";
+            until?: string | null | undefined;
+        } | undefined;
+    } | {
+        status: "estimated" | "fixed";
+        kind: "categoryOverride";
+        amount: number;
+        currency: string;
+        category: string;
+        id: string;
+        from: string;
+        description?: string | undefined;
+        notes?: string | undefined;
+        createdAt?: string | undefined;
+        updatedAt?: string | undefined;
+        to?: string | undefined;
+    } | {
+        status: "estimated" | "fixed";
+        billId: string;
+        kind: "billAdjustment";
+        amount: number;
+        id: string;
+        from: string;
+        currency?: string | undefined;
+        description?: string | undefined;
+        range?: {
+            min: number;
+            max: number;
+        } | undefined;
+        notes?: string | undefined;
+        createdAt?: string | undefined;
+        updatedAt?: string | undefined;
+        until?: string | undefined;
+        provisional?: boolean | undefined;
+    })[];
+}, {
+    version: 1;
+    updatedAt: string;
+    rev: number;
+    items: ({
+        status: "estimated" | "fixed" | "partial" | "paid";
+        date: string;
+        kind: "payment";
+        amount: number;
+        currency: string;
+        description: string;
+        id: string;
+        category?: string | undefined;
+        sourceAccountId?: string | undefined;
+        range?: {
+            min: number;
+            max: number;
+        } | undefined;
+        tax?: {
+            model: string;
+            period: string;
+            file?: string | undefined;
+        } | undefined;
+        series?: {
+            id: string;
+            n: number;
+            of: number;
+        } | undefined;
+        debtGroup?: string | undefined;
+        paidJournals?: string[] | undefined;
+        paidAmount?: number | undefined;
+        notes?: string | undefined;
+        createdAt?: string | undefined;
+        updatedAt?: string | undefined;
+    } | {
+        status: "estimated" | "fixed" | "paid";
+        date: string;
+        kind: "income";
+        amount: number;
+        currency: string;
+        description: string;
+        id: string;
+        category?: string | undefined;
+        paidJournals?: string[] | undefined;
+        notes?: string | undefined;
+        createdAt?: string | undefined;
+        updatedAt?: string | undefined;
+        destinationAccountId?: string | undefined;
+        repeat?: {
+            every: "month" | "quarter" | "year";
+            until?: string | null | undefined;
+        } | undefined;
+    } | {
+        status: "estimated" | "fixed";
+        kind: "categoryOverride";
+        amount: number;
+        currency: string;
+        category: string;
+        id: string;
+        from: string;
+        description?: string | undefined;
+        notes?: string | undefined;
+        createdAt?: string | undefined;
+        updatedAt?: string | undefined;
+        to?: string | undefined;
+    } | {
+        status: "estimated" | "fixed";
+        billId: string;
+        kind: "billAdjustment";
+        amount: number;
+        id: string;
+        from: string;
+        currency?: string | undefined;
+        description?: string | undefined;
+        range?: {
+            min: number;
+            max: number;
+        } | undefined;
+        notes?: string | undefined;
+        createdAt?: string | undefined;
+        updatedAt?: string | undefined;
+        until?: string | undefined;
+        provisional?: boolean | undefined;
+    })[];
+}>;
+export type ItemsDoc = {
+    version: 1;
+    rev: number;
+    updatedAt: string;
+    items: Item[];
+};
+export declare const DebtLinkSchema: z.ZodObject<{
+    liabilityId: z.ZodString;
+    billId: z.ZodString;
+}, "strip", z.ZodTypeAny, {
+    liabilityId: string;
+    billId: string;
+}, {
+    liabilityId: string;
+    billId: string;
+}>;
+export type DebtLink = z.infer<typeof DebtLinkSchema>;
+/** Strict configuration schema (used when writing). */
+export declare const CashflowConfigSchema: z.ZodObject<{
+    version: z.ZodLiteral<1>;
+    horizonMonths: z.ZodNumber;
+    historyMonths: z.ZodNumber;
+    excludedCategories: z.ZodArray<z.ZodString, "many">;
+    subscriptionOnlyCategories: z.ZodArray<z.ZodString, "many">;
+    excludedAccountIds: z.ZodArray<z.ZodString, "many">;
+    debtLinks: z.ZodArray<z.ZodObject<{
+        liabilityId: z.ZodString;
+        billId: z.ZodString;
+    }, "strip", z.ZodTypeAny, {
+        liabilityId: string;
+        billId: string;
+    }, {
+        liabilityId: string;
+        billId: string;
+    }>, "many">;
+    fxOverrides: z.ZodRecord<z.ZodString, z.ZodNumber>;
+    rangeMode: z.ZodEnum<["min", "mid", "max"]>;
+}, "strip", z.ZodTypeAny, {
+    version: 1;
+    horizonMonths: number;
+    historyMonths: number;
+    excludedCategories: string[];
+    subscriptionOnlyCategories: string[];
+    excludedAccountIds: string[];
+    debtLinks: {
+        liabilityId: string;
+        billId: string;
+    }[];
+    fxOverrides: Record<string, number>;
+    rangeMode: "mid" | "min" | "max";
+}, {
+    version: 1;
+    horizonMonths: number;
+    historyMonths: number;
+    excludedCategories: string[];
+    subscriptionOnlyCategories: string[];
+    excludedAccountIds: string[];
+    debtLinks: {
+        liabilityId: string;
+        billId: string;
+    }[];
+    fxOverrides: Record<string, number>;
+    rangeMode: "mid" | "min" | "max";
+}>;
+export type CashflowConfig = z.infer<typeof CashflowConfigSchema>;
+/**
+ * Tolerant configuration schema (used when reading): missing or invalid
+ * fields fall back to their default value.
+ */
+export declare const CashflowConfigReadSchema: z.ZodCatch<z.ZodObject<{
+    version: z.ZodCatch<z.ZodLiteral<1>>;
+    horizonMonths: z.ZodCatch<z.ZodNumber>;
+    historyMonths: z.ZodCatch<z.ZodNumber>;
+    excludedCategories: z.ZodCatch<z.ZodArray<z.ZodString, "many">>;
+    subscriptionOnlyCategories: z.ZodCatch<z.ZodArray<z.ZodString, "many">>;
+    excludedAccountIds: z.ZodCatch<z.ZodArray<z.ZodString, "many">>;
+    debtLinks: z.ZodCatch<z.ZodArray<z.ZodObject<{
+        liabilityId: z.ZodString;
+        billId: z.ZodString;
+    }, "strip", z.ZodTypeAny, {
+        liabilityId: string;
+        billId: string;
+    }, {
+        liabilityId: string;
+        billId: string;
+    }>, "many">>;
+    fxOverrides: z.ZodCatch<z.ZodRecord<z.ZodString, z.ZodNumber>>;
+    rangeMode: z.ZodCatch<z.ZodEnum<["min", "mid", "max"]>>;
+}, "strip", z.ZodTypeAny, {
+    version: 1;
+    horizonMonths: number;
+    historyMonths: number;
+    excludedCategories: string[];
+    subscriptionOnlyCategories: string[];
+    excludedAccountIds: string[];
+    debtLinks: {
+        liabilityId: string;
+        billId: string;
+    }[];
+    fxOverrides: Record<string, number>;
+    rangeMode: "mid" | "min" | "max";
+}, {
+    version?: unknown;
+    horizonMonths?: unknown;
+    historyMonths?: unknown;
+    excludedCategories?: unknown;
+    subscriptionOnlyCategories?: unknown;
+    excludedAccountIds?: unknown;
+    debtLinks?: unknown;
+    fxOverrides?: unknown;
+    rangeMode?: unknown;
+}>>;
+/** Parses a stored configuration tolerantly (never throws). */
+export declare function parseConfig(raw: unknown): CashflowConfig;
+export interface CurrencyInfo {
+    code: string;
+    decimalPlaces: number;
+}
+export interface AccountInput {
+    id: string;
+    name: string;
+    type: 'asset' | 'liabilities';
+    role: string | null;
+    active: boolean;
+    currentBalance: number;
+    currency: string;
+    pcCurrentBalance: number | null;
+    liabilityType: string | null;
+}
+export type BillRepeatFreq = 'daily' | 'weekly' | 'monthly' | 'quarterly' | 'half-year' | 'yearly';
+export interface BillInput {
+    id: string;
+    name: string;
+    active: boolean;
+    currency: string;
+    amountMin: number;
+    amountMax: number;
+    pcAmountMin: number | null;
+    pcAmountMax: number | null;
+    startDate: string;
+    repeatFreq: BillRepeatFreq | string;
+    skip: number;
+    endDate: string | null;
+    extensionDate: string | null;
+    paidDatesThisMonth: string[];
+}
+export interface HistoryTransaction {
+    journalId: string;
+    groupId: string;
+    type: 'withdrawal' | 'deposit';
+    date: string;
+    amount: number;
+    currency: string;
+    pcAmount: number | null;
+    category: string | null;
+    billId: string | null;
+    sourceId: string | null;
+    sourceType: string | null;
+    destinationId: string | null;
+    destinationType: string | null;
+    description: string;
+}
+export interface RateUsed {
+    /** Multiply an amount in this currency by `factor` to get the primary currency. */
+    factor: number;
+    /** Date of the Firefly rate (`YYYY-MM-DD`), or null for overrides. */
+    date: string | null;
+    source: 'firefly' | 'override';
+}
+export interface ProjectionData {
+    today: string;
+    currency: CurrencyInfo;
+    accounts: AccountInput[];
+    bills: BillInput[];
+    transactions: HistoryTransaction[];
+    ratesUsed: Record<string, RateUsed>;
+    /** Non-primary currencies that appeared in the data but have no factor. */
+    missingRates: string[];
+    itemsDoc: ItemsDoc;
+    config: CashflowConfig;
+    /** Range of history requested from Firefly. */
+    historyRange: {
+        from: string;
+        to: string;
+    };
+}
+export type WarningCode = 'overdue' | 'overdueIncome' | 'possiblyPaid' | 'negativeBalance' | 'negativeBalanceAtMax' | 'noIncome' | 'noHistory' | 'missingRate' | 'unknownBill' | 'unknownAccount';
+export interface Warning {
+    code: WarningCode;
+    month?: string;
+    itemId?: string;
+    /** possiblyPaid: candidate journal. */
+    journalId?: string;
+    /** missingRate: currency without factor. */
+    currency?: string;
+    /** negativeBalance / negativeBalanceAtMax: balance at the end of `month`. */
+    amount?: number;
+    message: string;
+}
+export interface Cell {
+    manual?: boolean;
+    estimated?: boolean;
+    range?: {
+        min: number;
+        max: number;
+    };
+    itemIds?: string[];
+    dates?: string[];
+}
+export interface Row {
+    id: string;
+    label: string;
+    values: number[];
+    cells: (Cell | null)[];
+    /** Original currency of the row, when all its sources share one. */
+    currency?: string;
+}
+export interface Section {
+    total: number[];
+    rows: Row[];
+}
+export interface CategoryStat {
+    category: string;
+    mode: 'average' | 'subscriptionOnly' | 'excluded';
+    mean: number;
+    median: number;
+    monthsWithData: number;
+}
+export interface Debt {
+    id: string;
+    label: string;
+    kind: 'liability' | 'installments';
+    startRemaining: number;
+    remaining: number[];
+    payoffMonth: string | null;
+    projectedEndDate?: string;
+}
+export interface AccountNeed {
+    accountId: string;
+    accountName: string;
+    month: string;
+    amount: number;
+    earliestDate: string;
+}
+export interface ProjectionResult {
+    months: string[];
+    currency: CurrencyInfo;
+    income: Section;
+    variable: Section;
+    bills: Section;
+    payments: Section;
+    outflow: number[];
+    net: number[];
+    balance: number[];
+    startingBalance: number;
+    debts: Debt[];
+    accountNeeds: AccountNeed[];
+    incomeReference: number | null;
+    categoryStats: CategoryStat[];
+    warnings: Warning[];
+    meta: {
+        today: string;
+        horizonMonths: number;
+        historyMonths: number;
+        historyMonthsUsed: number;
+        historyRange: {
+            from: string;
+            to: string;
+        };
+        rangeMode: RangeMode;
+        ratesUsed: Record<string, RateUsed>;
+        scenario: boolean;
+    };
+}

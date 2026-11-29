@@ -1,0 +1,35 @@
+import type { BillInput, CashflowConfig, IncomeItem, Item, ProjectionData, ProjectionResult, Range, RangeMode } from './schemas.js';
+export interface ComputeInput {
+    /** `YYYY-MM-DD`. */
+    today: string;
+    data: ProjectionData;
+    config: CashflowConfig;
+    items: Item[];
+    scenarioItems?: Item[];
+    horizonMonths?: number;
+    rangeMode?: RangeMode;
+}
+/** Rounds to 2 decimals (half away from zero), normalising −0 to 0. */
+export declare function round2(x: number): number;
+export declare function median(xs: number[]): number;
+/** Picks the main figure of an amount with an optional range according to `mode`. */
+export declare function pickRange(amount: number, range: Range | undefined, mode: RangeMode): number;
+/**
+ * Merges scenario items into the stored ones: same `id` replaces (keeping the
+ * position), the rest is appended.
+ */
+export declare function mergeScenario(items: Item[], scenarioItems?: Item[]): Item[];
+/**
+ * All occurrences of a bill between `from` and `to` (both inclusive), also
+ * bounded by `endDate`. Monthly-or-longer periods keep the day of `startDate`,
+ * clamped to the end of shorter months without carrying the clamp over.
+ * Unknown frequencies yield no occurrences.
+ */
+export declare function billOccurrences(bill: Pick<BillInput, 'startDate' | 'repeatFreq' | 'skip' | 'endDate'>, from: string, to: string): string[];
+/** Occurrences of a repeating income from `date` every 1/3/12 months up to `to` (inclusive). */
+export declare function incomeOccurrences(item: IncomeItem, from: string, to: string): string[];
+/**
+ * Computes the monthly cash-flow projection. Pure and deterministic: all
+ * amounts are in the primary currency, rounded to 2 decimals only at the end.
+ */
+export declare function computeProjection(input: ComputeInput): ProjectionResult;

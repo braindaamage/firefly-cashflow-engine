@@ -1,0 +1,231 @@
+import { z } from 'zod';
+import { isValidDate, isValidMonth } from './dates.js';
+// ─── Constants ────────────────────────────────────────────────────────────────
+/** Firefly preference that stores the projection items document. */
+export const ITEMS_PREFERENCE = 'costExplorer.projectionItems';
+/** Firefly preference that stores the cash-flow configuration. */
+export const CONFIG_PREFERENCE = 'costExplorer.cashflow';
+/** Maximum serialized size of the items document (Firefly column is 64 KB). */
+export const MAX_ITEMS_BYTES = 60_000;
+/** Page size used when paginating the Firefly API. */
+export const PAGE_LIMIT = 500;
+/** Days of tolerance for `possiblyPaid` (window and date distance). */
+export const POSSIBLY_PAID_DAYS = 5;
+/** Relative amount tolerance for `possiblyPaid`. */
+export const POSSIBLY_PAID_TOLERANCE = 0.02;
+/** Remaining debt at or below this is considered paid off. */
+export const PAYOFF_EPSILON = 0.005;
+/** Row label used for transactions without category. */
+export const UNCATEGORIZED = '(sin categoría)';
+/** Destination/source account types treated as debt (never variable spending or income). */
+export const DEBT_ACCOUNT_TYPES = ['Loan', 'Debt', 'Mortgage'];
+export const DEFAULT_CONFIG = {
+    version: 1,
+    horizonMonths: 12,
+    historyMonths: 6,
+    excludedCategories: ['Impuestos', 'Pago de Deudas', 'Autónomo', 'Transferencias'],
+    subscriptionOnlyCategories: ['Casa', 'Internet y Telefonía', 'Suscripciones y Software', 'Seguros'],
+    excludedAccountIds: [],
+    debtLinks: [],
+    fxOverrides: {},
+    rangeMode: 'mid',
+};
+/** Returns a fresh copy of the default configuration. */
+export function defaultConfig() {
+    return {
+        ...DEFAULT_CONFIG,
+        excludedCategories: [...DEFAULT_CONFIG.excludedCategories],
+        subscriptionOnlyCategories: [...DEFAULT_CONFIG.subscriptionOnlyCategories],
+        excludedAccountIds: [],
+        debtLinks: [],
+        fxOverrides: {},
+    };
+}
+/** An empty items document (what `readItems` returns when the preference does not exist). */
+export function emptyItemsDoc() {
+    return { version: 1, rev: 0, updatedAt: '', items: [] };
+}
+// ─── Primitives ───────────────────────────────────────────────────────────────
+export const DateSchema = z.string().refine(isValidDate, { message: 'Invalid date (expected YYYY-MM-DD)' });
+export const MonthSchema = z.string().refine(isValidMonth, { message: 'Invalid month (expected YYYY-MM)' });
+export const CurrencyCodeSchema = z.string().regex(/^[A-Z]{3}$/, 'Expected an ISO 4217 code (3 upper-case letters)');
+export const ItemIdSchema = z
+    .string()
+    .regex(/^[a-z0-9][a-z0-9-_.]{0,79}$/, 'Invalid id: lower-case slug [a-z0-9][a-z0-9-_.]{0,79}');
+export const RangeModeSchema = z.enum(['min', 'mid', 'max']);
+const finite = z.number().finite();
+const positive = finite.positive();
+export const RangeSchema = z
+    .object({ min: finite.nonnegative(), max: finite.nonnegative() })
+    .refine((r) => r.min <= r.max, { message: 'range.min must be ≤ range.max' });
+const commonFields = {
+    id: ItemIdSchema,
+    notes: z.string().optional(),
+    createdAt: z.string().optional(),
+    updatedAt: z.string().optional(),
+};
+// ─── Items ────────────────────────────────────────────────────────────────────
+export const PaymentItemSchema = z.object({
+    ...commonFields,
+    kind: z.literal('payment'),
+    status: z.enum(['estimated', 'fixed', 'partial', 'paid']),
+    date: DateSchema,
+    amount: positive,
+    currency: CurrencyCodeSchema,
+    description: z.string().min(1),
+    category: z.string().min(1).optional(),
+    sourceAccountId: z.string().min(1).optional(),
+    range: RangeSchema.optional(),
+    tax: z.object({ model: z.string(), period: z.string(), file: z.string().optional() }).optional(),
+    series: z
+        .object({ id: z.string().min(1), n: z.number().int().positive(), of: z.number().int().positive() })
+        .refine((s) => s.n <= s.of, { message: 'series.n must be ≤ series.of' })
+        .optional(),
+    debtGroup: z.string().min(1).optional(),
+    paidJournals: z.array(z.string()).optional(),
+    paidAmount: finite.optional(),
+});
+export const IncomeItemSchema = z.object({
+    ...commonFields,
+    kind: z.literal('income'),
+    status: z.enum(['estimated', 'fixed', 'paid']),
+    date: DateSchema,
+    amount: positive,
+    currency: CurrencyCodeSchema,
+    description: z.string().min(1),
+    category: z.string().min(1).optional(),
+    destinationAccountId: z.string().min(1).optional(),
+    repeat: z
+        .object({
+        every: z.enum(['month', 'quarter', 'year']),
+        until: DateSchema.nullable().optional(),
+    })
+        .optional(),
+    paidJournals: z.array(z.string()).optional(),
+});
+export const CategoryOverrideItemSchema = z.object({
+    ...commonFields,
+    kind: z.literal('categoryOverride'),
+    status: z.enum(['estimated', 'fixed']),
+    category: z.string().min(1),
+    from: MonthSchema,
+    to: MonthSchema.optional(),
+    amount: finite.nonnegative(),
+    currency: CurrencyCodeSchema,
+    description: z.string().optional(),
+});
+export const BillAdjustmentItemSchema = z.object({
+    ...commonFields,
+    kind: z.literal('billAdjustment'),
+    status: z.enum(['estimated', 'fixed']),
+    billId: z.string().min(1),
+    from: DateSchema,
+    until: DateSchema.optional(),
+    amount: positive,
+    currency: CurrencyCodeSchema.optional(),
+    range: RangeSchema.optional(),
+    provisional: z.boolean().optional(),
+    description: z.string().optional(),
+});
+function refineItem(item, ctx) {
+    const issue = (message, path) => ctx.addIssue({ code: z.ZodIssueCode.custom, message, path });
+    switch (item.kind) {
+        case 'payment':
+            if (item.range && (item.amount < item.range.min || item.amount > item.range.max)) {
+                issue('amount must be within range (min ≤ amount ≤ max)', ['amount']);
+            }
+            if (item.status === 'partial') {
+                if (item.paidAmount === undefined)
+                    issue('status "partial" requires paidAmount', ['paidAmount']);
+                else if (!(item.paidAmount > 0 && item.paidAmount < item.amount)) {
+                    issue('paidAmount must satisfy 0 < paidAmount < amount', ['paidAmount']);
+                }
+            }
+            else if (item.paidAmount !== undefined && (item.paidAmount < 0 || item.paidAmount > item.amount)) {
+                issue('paidAmount must be between 0 and amount', ['paidAmount']);
+            }
+            break;
+        case 'income':
+            if (item.status === 'paid' && item.repeat) {
+                issue('status "paid" is only allowed for income without repeat', ['status']);
+            }
+            if (item.repeat?.until && item.repeat.until < item.date) {
+                issue('repeat.until must be ≥ date', ['repeat', 'until']);
+            }
+            break;
+        case 'categoryOverride':
+            if (item.to !== undefined && item.to < item.from)
+                issue('to must be ≥ from', ['to']);
+            break;
+        case 'billAdjustment':
+            if (item.until !== undefined && item.until < item.from)
+                issue('until must be ≥ from', ['until']);
+            if (item.range && (item.amount < item.range.min || item.amount > item.range.max)) {
+                issue('amount must be within range (min ≤ amount ≤ max)', ['amount']);
+            }
+            break;
+    }
+}
+export const ItemSchema = z
+    .discriminatedUnion('kind', [
+    PaymentItemSchema,
+    IncomeItemSchema,
+    CategoryOverrideItemSchema,
+    BillAdjustmentItemSchema,
+])
+    .superRefine(refineItem);
+export const ItemsDocSchema = z
+    .object({
+    version: z.literal(1),
+    rev: z.number().int().nonnegative(),
+    updatedAt: z.string(),
+    items: z.array(ItemSchema),
+})
+    .superRefine((doc, ctx) => {
+    const seen = new Set();
+    doc.items.forEach((item, i) => {
+        if (seen.has(item.id)) {
+            ctx.addIssue({ code: z.ZodIssueCode.custom, message: `Duplicate item id "${item.id}"`, path: ['items', i, 'id'] });
+        }
+        seen.add(item.id);
+    });
+});
+// ─── Configuration ────────────────────────────────────────────────────────────
+export const DebtLinkSchema = z.object({ liabilityId: z.string().min(1), billId: z.string().min(1) });
+/** Strict configuration schema (used when writing). */
+export const CashflowConfigSchema = z.object({
+    version: z.literal(1),
+    horizonMonths: z.number().int().min(1).max(60),
+    historyMonths: z.number().int().min(1).max(24),
+    excludedCategories: z.array(z.string()),
+    subscriptionOnlyCategories: z.array(z.string()),
+    excludedAccountIds: z.array(z.string()),
+    debtLinks: z.array(DebtLinkSchema),
+    fxOverrides: z.record(CurrencyCodeSchema, positive),
+    rangeMode: RangeModeSchema,
+});
+/**
+ * Tolerant configuration schema (used when reading): missing or invalid
+ * fields fall back to their default value.
+ */
+export const CashflowConfigReadSchema = z
+    .object({
+    version: z.literal(1).catch(1),
+    horizonMonths: CashflowConfigSchema.shape.horizonMonths.catch(DEFAULT_CONFIG.horizonMonths),
+    historyMonths: CashflowConfigSchema.shape.historyMonths.catch(DEFAULT_CONFIG.historyMonths),
+    excludedCategories: CashflowConfigSchema.shape.excludedCategories.catch(() => [...DEFAULT_CONFIG.excludedCategories]),
+    subscriptionOnlyCategories: CashflowConfigSchema.shape.subscriptionOnlyCategories.catch(() => [
+        ...DEFAULT_CONFIG.subscriptionOnlyCategories,
+    ]),
+    excludedAccountIds: CashflowConfigSchema.shape.excludedAccountIds.catch(() => []),
+    debtLinks: CashflowConfigSchema.shape.debtLinks.catch(() => []),
+    fxOverrides: CashflowConfigSchema.shape.fxOverrides.catch(() => ({})),
+    rangeMode: RangeModeSchema.catch(DEFAULT_CONFIG.rangeMode),
+})
+    .catch(() => defaultConfig());
+/** Parses a stored configuration tolerantly (never throws). */
+export function parseConfig(raw) {
+    if (raw === null || typeof raw !== 'object' || Array.isArray(raw))
+        return defaultConfig();
+    return CashflowConfigReadSchema.parse(raw);
+}
