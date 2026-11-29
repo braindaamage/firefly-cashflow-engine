@@ -227,7 +227,7 @@ describe('debts', () => {
 
 describe('Spanish tax deferrals (AEAT example data)', () => {
   // M100 Renta 2025, instalments 4–12; Q3 2026 deferral; Q4 2026 estimated.
-  const m100 = [1156.36, 1160.21, 1164.05, 1167.89, 1171.74, 1175.58, 1179.43, 1182.78, 1187.14]
+  const m100 = [1156.36, 1160.27, 1164.18, 1167.72, 1171.63, 1175.42, 1179.34, 1183.12, 1187.14] // cuotas reales de la concesión (registrador)
   const m100Dates = ['2026-12-21', '2027-01-20', '2027-02-20', '2027-03-20', '2027-04-20', '2027-05-20', '2027-06-20', '2027-07-20', '2027-08-20']
   const group = 'Aplazamientos AEAT'
   const items: PaymentItem[] = [
@@ -259,8 +259,8 @@ describe('Spanish tax deferrals (AEAT example data)', () => {
     expect(debt.remaining[0]).toBe(17201.5)
     // after December: minus 1156.36 and 506.29
     expect(debt.remaining[1]).toBe(15538.85)
-    // after January: minus 1160.21, 508.03, 5642
-    expect(debt.remaining[2]).toBe(8228.61)
+    // after January: minus 1160.27, 508.03, 5642
+    expect(debt.remaining[2]).toBe(8228.55)
     expect(debt.remaining[9]).toBe(0)
     expect(debt.payoffMonth).toBe('2027-08')
   })
@@ -272,7 +272,7 @@ describe('Spanish tax deferrals (AEAT example data)', () => {
     expect(r.payments.total[1]).toBe(1662.65)
     expect(r.accountNeeds.filter((n) => n.month <= '2027-01')).toEqual([
       { accountId: '1', accountName: 'Cuenta principal', month: '2026-12', amount: 1662.65, earliestDate: '2026-12-21' },
-      { accountId: '1', accountName: 'Cuenta principal', month: '2027-01', amount: 1668.24, earliestDate: '2027-01-20' },
+      { accountId: '1', accountName: 'Cuenta principal', month: '2027-01', amount: 1668.30, earliestDate: '2027-01-20' },
       { accountId: '2', accountName: 'Cuenta autónomo', month: '2027-01', amount: 5642, earliestDate: '2027-01-30' },
     ])
   })
