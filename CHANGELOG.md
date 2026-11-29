@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.16.0
+
+Funcionalidad nueva (pagos reales de tarjeta), así que sube la minor.
+
+- `loadProjectionData` también pide `/transactions?type=transfer` desde el día 1 del mes en curso hasta hoy y lo expone en `ProjectionData.currentMonthTransfers` (`journalId`, `groupId`, `date`, `amount`, `currency`, `pcAmount`, `sourceId`, `destinationId`, `description`). Es opcional en el tipo (por defecto `[]`). Nuevo `flattenTransfers` exportado. Las transferencias no se usan para nada más y el libro de cuentas y los saldos no cambian (ya están en los saldos actuales).
+- `CardDetail.payment[0]` (mes en curso) es ahora lo transferido de verdad a la tarjeta este mes más los pagos proyectados que aún quedan. Nuevos `paymentActual` y `paymentActualPrimary` (solo el índice 0 puede ser distinto de 0) para distinguir lo real de lo proyectado. El importe en moneda principal sale de `pcAmount` o, si falta, del tipo de cambio.
+- Las cuotas (`cardInstallments`) del mes en curso cuya fecha de pago ya pasó (hoy > día de pago) se tratan como pagadas: no generan un pago futuro ni cuentan en los extractos proyectados, pero sí en `card.installments[0]` (sin superar `payment[0]`), y `installmentsRemaining` ya las excluye.
+- La fila de deuda `cardInstallments:<id>` mantiene `startRemaining` = principal aún pendiente hoy y añade `paidThisMonth?` con el principal de las cuotas ya pagadas este mes. La fila aparece también si solo quedan cuotas pagadas este mes.
+
 ## 0.15.0
 
 Funcionalidad nueva (desglose de las filas sintéticas), así que sube la minor.

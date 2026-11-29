@@ -703,6 +703,19 @@ export interface HistoryTransaction {
   description: string
 }
 
+/** A transfer of the current month (from the first day of the month up to today). */
+export interface CurrentMonthTransfer {
+  journalId: string
+  groupId: string
+  date: string
+  amount: number
+  currency: string
+  pcAmount: number | null
+  sourceId: string | null
+  destinationId: string | null
+  description: string
+}
+
 export interface RateUsed {
   /** Multiply an amount in this currency by `factor` to get the primary currency. */
   factor: number
@@ -717,6 +730,8 @@ export interface ProjectionData {
   accounts: AccountInput[]
   bills: BillInput[]
   transactions: HistoryTransaction[]
+  /** Transfers dated from the first day of the current month up to today (default `[]`). Used for the actual card payments of the month. */
+  currentMonthTransfers?: CurrentMonthTransfer[]
   ratesUsed: Record<string, RateUsed>
   /** Non-primary currencies that appeared in the data but have no factor. */
   missingRates: string[]
@@ -873,6 +888,8 @@ export interface Debt {
   remaining: number[]
   payoffMonth: string | null
   projectedEndDate?: string
+  /** Row `cardInstallments:<id>` only: principal (primary currency) of the installments already paid earlier this month (pay date before today). Not part of `startRemaining`. */
+  paidThisMonth?: number
 }
 
 export interface AccountNeed {
@@ -919,6 +936,12 @@ export interface CardDetail {
   /** Card payments made in the month (actual amount transferred, after the cap at the debt and `paymentOverrides`), by pay date. */
   payment: number[]
   paymentPrimary: number[]
+  /**
+   * Part of `payment` already transferred this month (transfers to the card from the first day of the month up to today).
+   * Only the current month (index 0) can be non-zero; the rest of `payment[0]` is the projected payment still to come.
+   */
+  paymentActual: number[]
+  paymentActualPrimary: number[]
   /** Part of those payments that is installment principal billed plus installment fees billed that month (never above the payment; 0 with the `fixed` rule). */
   installments: number[]
   installmentsPrimary: number[]

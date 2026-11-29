@@ -13,6 +13,7 @@ export {
   writeConfig,
   serializedSize,
   flattenTransactions,
+  flattenTransfers,
   mapAccount,
   mapBill,
   FireflyApiError,

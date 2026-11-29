@@ -58,6 +58,18 @@ export interface AccountBalancesInput {
         month: string;
         amount: number;
     }[];
+    /** Installments of the current month already paid (pay date before today), primary currency. Counted in the installment part of this month's payment; never projected again. */
+    paidInstallments?: {
+        cardAccountId: string;
+        amount: number;
+    }[];
+    /** Transfers of the current month up to today (those to a card account are its actual payments). */
+    currentMonthTransfers?: {
+        destinationId: string | null;
+        amount: number;
+        currency: string;
+        pcAmount: number | null;
+    }[];
     /** Unrounded net per month (what the flows must add up to). */
     net: number[];
     /** Unrounded balance per month. */

@@ -257,6 +257,30 @@ export function flattenTransactions(groups, primary) {
     }
     return out;
 }
+/** Flattens the splits of transaction groups into transfers (other split types are ignored). */
+export function flattenTransfers(groups, primary) {
+    const out = [];
+    for (const g of groups) {
+        for (const s of g.attributes.transactions ?? []) {
+            if (s.type !== 'transfer')
+                continue;
+            const amount = Math.abs(num(s.amount) ?? 0);
+            const pc = pcNum(s.pc_amount, num(s.amount) ?? 0);
+            out.push({
+                journalId: str(s.transaction_journal_id) ?? '',
+                groupId: String(g.id),
+                date: toDateOnly(s.date),
+                amount,
+                currency: s.currency_code ?? primary,
+                pcAmount: pc === null ? null : Math.abs(pc),
+                sourceId: str(s.source_id),
+                destinationId: str(s.destination_id),
+                description: s.description ?? '',
+            });
+        }
+    }
+    return out;
+}
 function localToday() {
     const d = new Date();
     return formatDate(d.getFullYear(), d.getMonth() + 1, d.getDate());
@@ -309,9 +333,10 @@ export async function loadProjectionData(options) {
     };
     const primary = currency.code;
     const historyFrom = firstDayOfMonth(addMonthsToMonth(curMonth, -config.historyMonths));
-    const [withdrawals, deposits] = await Promise.all([
+    const [withdrawals, deposits, transferGroups] = await Promise.all([
         client.getAll(`/transactions?type=withdrawal&start=${historyFrom}&end=${today}`),
         client.getAll(`/transactions?type=deposit&start=${historyFrom}&end=${today}`),
+        client.getAll(`/transactions?type=transfer&start=${firstDayOfMonth(curMonth)}&end=${today}`),
     ]);
     const accounts = [
         ...assets.map((a) => mapAccount(a, 'asset', primary)),
@@ -319,6 +344,7 @@ export async function loadProjectionData(options) {
     ];
     const billInputs = bills.map((b) => mapBill(b, primary));
     const transactions = [...flattenTransactions(withdrawals, primary), ...flattenTransactions(deposits, primary)];
+    const currentMonthTransfers = flattenTransfers(transferGroups, primary);
     // Currencies that need a factor.
     const needed = new Set();
     for (const a of accounts)
@@ -329,6 +355,9 @@ export async function loadProjectionData(options) {
         if ('currency' in i && i.currency)
             needed.add(i.currency);
     for (const t of transactions)
+        if (t.pcAmount === null)
+            needed.add(t.currency);
+    for (const t of currentMonthTransfers)
         if (t.pcAmount === null)
             needed.add(t.currency);
     needed.delete(primary);
@@ -353,6 +382,7 @@ export async function loadProjectionData(options) {
         accounts,
         bills: billInputs,
         transactions,
+        currentMonthTransfers,
         ratesUsed,
         missingRates,
         itemsDoc,

@@ -1,4 +1,4 @@
-import type { AccountInput, BillInput, CashflowConfig, HistoryTransaction, Item, ItemsDoc, ProjectionData } from './schemas.js';
+import type { AccountInput, BillInput, CashflowConfig, CurrentMonthTransfer, HistoryTransaction, Item, ItemsDoc, ProjectionData } from './schemas.js';
 /** Minimal response shape used by the engine (compatible with the WHATWG `Response`). */
 export interface FetchResponseLike {
     ok: boolean;
@@ -117,6 +117,8 @@ export declare function mapAccount(raw: AccountRaw, type: 'asset' | 'liabilities
 export declare function mapBill(raw: BillRaw, primary: string): BillInput;
 /** Flattens the splits of transaction groups into history transactions. */
 export declare function flattenTransactions(groups: TransactionGroupRaw[], primary: string): HistoryTransaction[];
+/** Flattens the splits of transaction groups into transfers (other split types are ignored). */
+export declare function flattenTransfers(groups: TransactionGroupRaw[], primary: string): CurrentMonthTransfer[];
 export interface LoadOptions {
     baseUrl: string;
     token: string;

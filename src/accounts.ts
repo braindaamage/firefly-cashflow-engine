@@ -55,6 +55,10 @@ export interface AccountBalancesInput {
   flows: FlowEvent[]
   /** Principal of the pending card installments, by payment month (primary currency). Already in the card balance: only moves when it is paid. */
   installments?: { cardAccountId: string; month: string; amount: number }[]
+  /** Installments of the current month already paid (pay date before today), primary currency. Counted in the installment part of this month's payment; never projected again. */
+  paidInstallments?: { cardAccountId: string; amount: number }[]
+  /** Transfers of the current month up to today (those to a card account are its actual payments). */
+  currentMonthTransfers?: { destinationId: string | null; amount: number; currency: string; pcAmount: number | null }[]
   /** Unrounded net per month (what the flows must add up to). */
   net: number[]
   /** Unrounded balance per month. */
@@ -417,8 +421,18 @@ export function computeAccountBalances(input: AccountBalancesInput): AccountBala
   }
   const exceedWarned = new Set<string>()
   // Per card: payments actually transferred and the installment part of them, by month (primary currency, unrounded).
-  const cardPaid = new Map<string, { payment: number[]; installments: number[] }>()
-  for (const card of cards) cardPaid.set(card.acc.id, { payment: months.map(() => 0), installments: months.map(() => 0) })
+  const cardPaid = new Map<string, { payment: number[]; installments: number[]; actual: number[] }>()
+  for (const card of cards) cardPaid.set(card.acc.id, { payment: months.map(() => 0), installments: months.map(() => 0), actual: months.map(() => 0) })
+  // Actual payments of the current month: transfers into the card (primary via pc amount or rate). Already in the current balances.
+  for (const t of input.currentMonthTransfers ?? []) {
+    const paid = t.destinationId === null ? undefined : cardPaid.get(t.destinationId)
+    if (!paid) continue
+    const f = input.factorOf(t.currency)
+    const v = t.pcAmount ?? (f === null ? null : t.amount * f)
+    if (v === null) continue
+    paid.actual[0]! += v
+    paid.payment[0]! += v
+  }
   const schedulePayment = (card: CardState, cut: string, debt: number): void => {
     const date = payDateAfter(cut, card.cfg.payDay)
     if (date < today || date > horizonEnd) return
@@ -922,11 +936,17 @@ export function computeAccountBalances(input: AccountBalancesInput): AccountBala
       const own = installments.filter((x) => x.cardAccountId === acc.id)
       const remaining = months.map((m) => round2(own.filter((x) => x.month > m).reduce((s, x) => s + x.amount, 0)))
       const perCard = (v: number[]): number[] => v.map((x) => round2(x / acc.factor))
-      const inst = paid.installments.map(round2)
+      // Installments already paid this month count in this month's payment (never above it).
+      const paidInst = (input.paidInstallments ?? []).filter((x) => x.cardAccountId === acc.id).reduce((s, x) => s + x.amount, 0)
+      const instRaw = paid.installments.slice()
+      instRaw[0] = Math.min(instRaw[0]! + paidInst, paid.payment[0]!)
+      const inst = instRaw.map(round2)
       card = {
         payment: perCard(paid.payment),
         paymentPrimary: paid.payment.map(round2),
-        installments: perCard(paid.installments),
+        paymentActual: perCard(paid.actual),
+        paymentActualPrimary: paid.actual.map(round2),
+        installments: perCard(instRaw),
         installmentsPrimary: inst,
         installmentsRemaining: perCard(remaining),
         installmentsRemainingPrimary: remaining,

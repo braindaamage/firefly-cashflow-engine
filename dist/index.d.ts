@@ -4,7 +4,7 @@ export { computeAccountBalances, UNASSIGNED_ACCOUNT } from './accounts.js';
 export type { FlowEvent, AccountBalancesInput, AccountBalancesOutput } from './accounts.js';
 export { computeProjection, computeMilestones, scheduleEntryFor, seriesLabel, mergeScenario, billOccurrences, incomeOccurrences, pickRange, median, round2 } from './compute.js';
 export type { ComputeInput } from './compute.js';
-export { createFireflyClient, loadProjectionData, readItems, writeItems, readConfig, writeConfig, serializedSize, flattenTransactions, mapAccount, mapBill, FireflyApiError, RevConflictError, DocumentTooLargeError, InvalidDocumentError, } from './load.js';
+export { createFireflyClient, loadProjectionData, readItems, writeItems, readConfig, writeConfig, serializedSize, flattenTransactions, flattenTransfers, mapAccount, mapBill, FireflyApiError, RevConflictError, DocumentTooLargeError, InvalidDocumentError, } from './load.js';
 export type { FetchLike, FetchResponseLike, FireflyClient, FireflyClientOptions, LoadOptions } from './load.js';
 export { applyItemsOperation, ItemNotFoundError, InvalidOperationError } from './items-ops.js';
 export type { ItemsOperation, ItemsOperationOptions, ItemsOperationResult } from './items-ops.js';

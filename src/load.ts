@@ -15,6 +15,7 @@ import type {
   BillInput,
   CashflowConfig,
   CurrencyInfo,
+  CurrentMonthTransfer,
   HistoryTransaction,
   Item,
   ItemsDoc,
@@ -383,6 +384,30 @@ export function flattenTransactions(groups: TransactionGroupRaw[], primary: stri
   return out
 }
 
+/** Flattens the splits of transaction groups into transfers (other split types are ignored). */
+export function flattenTransfers(groups: TransactionGroupRaw[], primary: string): CurrentMonthTransfer[] {
+  const out: CurrentMonthTransfer[] = []
+  for (const g of groups) {
+    for (const s of g.attributes.transactions ?? []) {
+      if (s.type !== 'transfer') continue
+      const amount = Math.abs(num(s.amount) ?? 0)
+      const pc = pcNum(s.pc_amount, num(s.amount) ?? 0)
+      out.push({
+        journalId: str(s.transaction_journal_id) ?? '',
+        groupId: String(g.id),
+        date: toDateOnly(s.date),
+        amount,
+        currency: s.currency_code ?? primary,
+        pcAmount: pc === null ? null : Math.abs(pc),
+        sourceId: str(s.source_id),
+        destinationId: str(s.destination_id),
+        description: s.description ?? '',
+      })
+    }
+  }
+  return out
+}
+
 // ─── loadProjectionData ───────────────────────────────────────────────────────
 
 export interface LoadOptions {
@@ -461,9 +486,10 @@ export async function loadProjectionData(options: LoadOptions): Promise<Projecti
   const primary = currency.code
 
   const historyFrom = firstDayOfMonth(addMonthsToMonth(curMonth, -config.historyMonths))
-  const [withdrawals, deposits] = await Promise.all([
+  const [withdrawals, deposits, transferGroups] = await Promise.all([
     client.getAll<TransactionGroupRaw>(`/transactions?type=withdrawal&start=${historyFrom}&end=${today}`),
     client.getAll<TransactionGroupRaw>(`/transactions?type=deposit&start=${historyFrom}&end=${today}`),
+    client.getAll<TransactionGroupRaw>(`/transactions?type=transfer&start=${firstDayOfMonth(curMonth)}&end=${today}`),
   ])
 
   const accounts = [
@@ -473,12 +499,15 @@ export async function loadProjectionData(options: LoadOptions): Promise<Projecti
   const billInputs = bills.map((b) => mapBill(b, primary))
   const transactions = [...flattenTransactions(withdrawals, primary), ...flattenTransactions(deposits, primary)]
 
+  const currentMonthTransfers = flattenTransfers(transferGroups, primary)
+
   // Currencies that need a factor.
   const needed = new Set<string>()
   for (const a of accounts) needed.add(a.currency)
   for (const b of billInputs) needed.add(b.currency)
   for (const i of [...itemsDoc.items, ...(options.extraItems ?? [])]) if ('currency' in i && i.currency) needed.add(i.currency)
   for (const t of transactions) if (t.pcAmount === null) needed.add(t.currency)
+  for (const t of currentMonthTransfers) if (t.pcAmount === null) needed.add(t.currency)
   needed.delete(primary)
 
   const ratesUsed: Record<string, RateUsed> = {}
@@ -500,6 +529,7 @@ export async function loadProjectionData(options: LoadOptions): Promise<Projecti
     accounts,
     bills: billInputs,
     transactions,
+    currentMonthTransfers,
     ratesUsed,
     missingRates,
     itemsDoc,

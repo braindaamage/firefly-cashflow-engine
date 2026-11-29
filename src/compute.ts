@@ -903,6 +903,8 @@ function runCore(
   // ── Card installments ──
   // Principal is already in the card balance (only its payment date moves); the one-off fee is new money.
   const cardInstallments: { cardAccountId: string; month: string; amount: number }[] = []
+  // Installments of the current month whose pay date already passed: paid, not projected (primary currency).
+  const paidInstallments: { cardAccountId: string; amount: number }[] = []
   const feeRows = new Map<string, RowAcc>()
   for (const it of items) {
     if (it.kind !== 'cardInstallments') continue
@@ -924,6 +926,7 @@ function runCore(
     for (let k = 0; k < it.count; k++) {
       const m = addMonthsToMonth(it.firstMonth, k)
       if (isPending(m)) cardInstallments.push({ cardAccountId: it.cardAccountId, month: m, amount: it.amount * f })
+      else if (m === curMonth) paidInstallments.push({ cardAccountId: it.cardAccountId, amount: it.amount * f })
     }
     if (!isPending(it.firstMonth)) continue
     let fee: number
@@ -1104,9 +1107,11 @@ function runCore(
     primary,
     accounts: data.accounts,
     transactions: data.transactions,
+    currentMonthTransfers: data.currentMonthTransfers ?? [],
     config,
     flows,
     installments: cardInstallments,
+    paidInstallments,
     net,
     balance,
     accountPrimary,
@@ -1214,11 +1219,12 @@ function runCore(
   }
 
   // Pending card installments: one debt per card; an installment counts as paid in its payment month.
-  const planCards = [...new Set(cardInstallments.map((x) => x.cardAccountId))].sort()
+  const planCards = [...new Set([...cardInstallments, ...paidInstallments].map((x) => x.cardAccountId))].sort()
   for (const cardId of planCards) {
     const list = cardInstallments.filter((x) => x.cardAccountId === cardId)
     // Same meaning as `group:` rows: month of the last installment (never before the current month), even beyond the horizon.
-    const lastMonth = list.reduce((m, x) => (x.month > m ? x.month : m), list[0]!.month)
+    const lastMonth = list.reduce((m, x) => (x.month > m ? x.month : m), curMonth)
+    const paidThisMonth = round2(sum(paidInstallments.filter((x) => x.cardAccountId === cardId).map((x) => x.amount)))
     const payoffMonth = lastMonth < curMonth ? curMonth : lastMonth
     const remaining = months.map((m) => round2(sum(list.filter((x) => x.month > m).map((x) => x.amount))))
     debts.push({
@@ -1228,6 +1234,7 @@ function runCore(
       startRemaining: round2(sum(list.map((x) => x.amount))),
       remaining,
       payoffMonth,
+      ...(paidThisMonth > 0 ? { paidThisMonth } : {}),
     })
   }
 

@@ -341,7 +341,19 @@ export function computeAccountBalances(input) {
     // Per card: payments actually transferred and the installment part of them, by month (primary currency, unrounded).
     const cardPaid = new Map();
     for (const card of cards)
-        cardPaid.set(card.acc.id, { payment: months.map(() => 0), installments: months.map(() => 0) });
+        cardPaid.set(card.acc.id, { payment: months.map(() => 0), installments: months.map(() => 0), actual: months.map(() => 0) });
+    // Actual payments of the current month: transfers into the card (primary via pc amount or rate). Already in the current balances.
+    for (const t of input.currentMonthTransfers ?? []) {
+        const paid = t.destinationId === null ? undefined : cardPaid.get(t.destinationId);
+        if (!paid)
+            continue;
+        const f = input.factorOf(t.currency);
+        const v = t.pcAmount ?? (f === null ? null : t.amount * f);
+        if (v === null)
+            continue;
+        paid.actual[0] += v;
+        paid.payment[0] += v;
+    }
     const schedulePayment = (card, cut, debt) => {
         const date = payDateAfter(cut, card.cfg.payDay);
         if (date < today || date > horizonEnd)
@@ -889,11 +901,17 @@ export function computeAccountBalances(input) {
             const own = installments.filter((x) => x.cardAccountId === acc.id);
             const remaining = months.map((m) => round2(own.filter((x) => x.month > m).reduce((s, x) => s + x.amount, 0)));
             const perCard = (v) => v.map((x) => round2(x / acc.factor));
-            const inst = paid.installments.map(round2);
+            // Installments already paid this month count in this month's payment (never above it).
+            const paidInst = (input.paidInstallments ?? []).filter((x) => x.cardAccountId === acc.id).reduce((s, x) => s + x.amount, 0);
+            const instRaw = paid.installments.slice();
+            instRaw[0] = Math.min(instRaw[0] + paidInst, paid.payment[0]);
+            const inst = instRaw.map(round2);
             card = {
                 payment: perCard(paid.payment),
                 paymentPrimary: paid.payment.map(round2),
-                installments: perCard(paid.installments),
+                paymentActual: perCard(paid.actual),
+                paymentActualPrimary: paid.actual.map(round2),
+                installments: perCard(instRaw),
                 installmentsPrimary: inst,
                 installmentsRemaining: perCard(remaining),
                 installmentsRemainingPrimary: remaining,
