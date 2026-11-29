@@ -160,3 +160,24 @@ describe('topUpSourcesByAccount', () => {
     expect(topUps(r)).toEqual([['tr', 'ab', 1500]])
   })
 })
+
+describe('top-ups after the surplus on the same day', () => {
+  it('salary → surplus to Trade Republic → ABANCA fed only by Trade Republic, all on day 1 with no overdraft', async () => {
+    const { income } = await import('./helpers.js')
+    const r = run(
+      [
+        income({ id: 'sal', date: '2026-12-01', amount: 5000, destinationAccountId: 'wise' }),
+        payment({ id: 'rent', date: '2026-12-01', amount: 3800, sourceAccountId: 'ab' }),
+      ],
+      accs({ wise: 0, tr: 0, ab: 0 }),
+      accounts({ incomeAccountId: 'wise', operatingAccountIds: ['ab', 'tr'], topUpSources: ['wise'], topUpSourcesByAccount: { ab: ['tr'] }, surplusAccountId: 'tr', surplusDay: 1 }),
+    )
+    expectInvariant(r)
+    expect(r.accountBalances.transfers.filter((t) => t.date === '2026-12-01').map((t) => [t.reason, t.fromId, t.toId, t.amountPrimary])).toEqual([
+      ['surplus', 'wise', 'tr', 5000],
+      ['autoTopUp', 'tr', 'ab', 3800],
+    ])
+    expect(od(r)).toEqual([])
+    expect(row(r, 'tr').endOfMonthPrimary[1]).toBe(1200)
+  })
+})

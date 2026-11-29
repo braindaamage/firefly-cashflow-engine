@@ -436,29 +436,33 @@ export function computeAccountBalances(input) {
         for (const e of entries)
             if (e.phase === 'out')
                 accOf(e.acc).bal += e.delta;
-        // 4. automatic top-ups: each short operating account takes from its sources in order (never from itself)
-        for (const id of operating) {
-            const acc = ledger.get(id);
-            if (acc.bal >= -EPS)
-                continue;
-            const before = acc.bal;
-            for (const src of sourcesOf(acc)) {
+        // 4. automatic top-ups: each short operating account takes from its sources in order (never from itself).
+        //    Run again after the surplus (6b) so accounts fed by the surplus account get that day's surplus.
+        const runTopUps = () => {
+            for (const id of operating) {
+                const acc = ledger.get(id);
                 if (acc.bal >= -EPS)
-                    break;
-                const amount = Math.min(-acc.bal, availableFrom(src, date, lastDayOfMonth(month)));
-                if (amount <= EPS)
                     continue;
-                transfer(date, src, acc, amount, 'autoTopUp');
-                const key = `${id}|${month}`;
-                const t = topUps.get(key);
-                if (t) {
-                    t.total += amount;
-                    t.parts.set(src, (t.parts.get(src) ?? 0) + amount);
+                const before = acc.bal;
+                for (const src of sourcesOf(acc)) {
+                    if (acc.bal >= -EPS)
+                        break;
+                    const amount = Math.min(-acc.bal, availableFrom(src, date, lastDayOfMonth(month)));
+                    if (amount <= EPS)
+                        continue;
+                    transfer(date, src, acc, amount, 'autoTopUp');
+                    const key = `${id}|${month}`;
+                    const t = topUps.get(key);
+                    if (t) {
+                        t.total += amount;
+                        t.parts.set(src, (t.parts.get(src) ?? 0) + amount);
+                    }
+                    else
+                        topUps.set(key, { acc, month, date, before, total: amount, parts: new Map([[src, amount]]) });
                 }
-                else
-                    topUps.set(key, { acc, month, date, before, total: amount, parts: new Map([[src, amount]]) });
             }
-        }
+        };
+        runTopUps();
         // 5. statement cuts (end of day)
         for (const card of cards) {
             if (date === dayOf(month, card.cfg.cutDay))
@@ -474,6 +478,8 @@ export function computeAccountBalances(input) {
                     transfer(date, incomeAcc, surplusAcc, amount, 'surplus');
             }
         }
+        // 6b. second top-up pass: an account whose sources include the surplus account can use what just arrived
+        runTopUps();
         // 7. overdrafts, minimums and month ends
         for (const acc of all) {
             if (acc.bal < acc.min) {

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.1
+
+- Arreglo: las recargas automáticas se ejecutan otra vez después del excedente del día. Una cuenta que se recarga desde la cuenta de excedente (p. ej. ABANCA solo desde Trade Republic) puede usar el excedente que llegó ese mismo día (sueldo el día 1, `surplusDay` 1 y cargos el día 1), sin un descubierto ficticio. Orden del día: ingresos, pagos de tarjeta, salidas, recargas, cortes, excedente y recargas otra vez. Los descubiertos se miden al final del día.
+
 ## 0.4.0
 
 Funcionalidad nueva (fuentes de recarga ordenadas), así que sube la minor.
