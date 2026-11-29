@@ -2355,6 +2355,9 @@ export declare const AccountsConfigSchema: z.ZodObject<{
     nonSpendingAccountIds: z.ZodOptional<z.ZodArray<z.ZodString, "many">>;
     categoryAccounts: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodString>>;
     billAccounts: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodString>>;
+    surplusAccountId: z.ZodOptional<z.ZodString>;
+    surplusDay: z.ZodOptional<z.ZodNumber>;
+    incomeBuffer: z.ZodOptional<z.ZodNumber>;
 }, "strict", z.ZodTypeAny, {
     operatingAccountIds: string[];
     cards: {
@@ -2374,6 +2377,9 @@ export declare const AccountsConfigSchema: z.ZodObject<{
     nonSpendingAccountIds?: string[] | undefined;
     categoryAccounts?: Record<string, string> | undefined;
     billAccounts?: Record<string, string> | undefined;
+    surplusAccountId?: string | undefined;
+    surplusDay?: number | undefined;
+    incomeBuffer?: number | undefined;
 }, {
     operatingAccountIds: string[];
     cards: {
@@ -2393,6 +2399,9 @@ export declare const AccountsConfigSchema: z.ZodObject<{
     nonSpendingAccountIds?: string[] | undefined;
     categoryAccounts?: Record<string, string> | undefined;
     billAccounts?: Record<string, string> | undefined;
+    surplusAccountId?: string | undefined;
+    surplusDay?: number | undefined;
+    incomeBuffer?: number | undefined;
 }>;
 export type AccountsConfig = z.infer<typeof AccountsConfigSchema>;
 /** Strict configuration schema (used when writing). */
@@ -2484,6 +2493,9 @@ export declare const CashflowConfigSchema: z.ZodObject<{
         nonSpendingAccountIds: z.ZodOptional<z.ZodArray<z.ZodString, "many">>;
         categoryAccounts: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodString>>;
         billAccounts: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodString>>;
+        surplusAccountId: z.ZodOptional<z.ZodString>;
+        surplusDay: z.ZodOptional<z.ZodNumber>;
+        incomeBuffer: z.ZodOptional<z.ZodNumber>;
     }, "strict", z.ZodTypeAny, {
         operatingAccountIds: string[];
         cards: {
@@ -2503,6 +2515,9 @@ export declare const CashflowConfigSchema: z.ZodObject<{
         nonSpendingAccountIds?: string[] | undefined;
         categoryAccounts?: Record<string, string> | undefined;
         billAccounts?: Record<string, string> | undefined;
+        surplusAccountId?: string | undefined;
+        surplusDay?: number | undefined;
+        incomeBuffer?: number | undefined;
     }, {
         operatingAccountIds: string[];
         cards: {
@@ -2522,6 +2537,9 @@ export declare const CashflowConfigSchema: z.ZodObject<{
         nonSpendingAccountIds?: string[] | undefined;
         categoryAccounts?: Record<string, string> | undefined;
         billAccounts?: Record<string, string> | undefined;
+        surplusAccountId?: string | undefined;
+        surplusDay?: number | undefined;
+        incomeBuffer?: number | undefined;
     }>>;
 }, "strip", z.ZodTypeAny, {
     version: 1;
@@ -2555,6 +2573,9 @@ export declare const CashflowConfigSchema: z.ZodObject<{
         nonSpendingAccountIds?: string[] | undefined;
         categoryAccounts?: Record<string, string> | undefined;
         billAccounts?: Record<string, string> | undefined;
+        surplusAccountId?: string | undefined;
+        surplusDay?: number | undefined;
+        incomeBuffer?: number | undefined;
     };
 }, {
     version: 1;
@@ -2588,6 +2609,9 @@ export declare const CashflowConfigSchema: z.ZodObject<{
         nonSpendingAccountIds?: string[] | undefined;
         categoryAccounts?: Record<string, string> | undefined;
         billAccounts?: Record<string, string> | undefined;
+        surplusAccountId?: string | undefined;
+        surplusDay?: number | undefined;
+        incomeBuffer?: number | undefined;
     } | undefined;
 }>;
 export type CashflowConfig = z.infer<typeof CashflowConfigSchema>;
@@ -2621,6 +2645,9 @@ export declare const CashflowConfigReadSchema: z.ZodCatch<z.ZodObject<{
         nonSpendingAccountIds: z.ZodEffects<z.ZodCatch<z.ZodArray<z.ZodUnknown, "many">>, string[], unknown>;
         categoryAccounts: z.ZodEffects<z.ZodCatch<z.ZodRecord<z.ZodString, z.ZodUnknown>>, Record<string, string>, unknown>;
         billAccounts: z.ZodEffects<z.ZodCatch<z.ZodRecord<z.ZodString, z.ZodUnknown>>, Record<string, string>, unknown>;
+        surplusAccountId: z.ZodCatch<z.ZodOptional<z.ZodString>>;
+        surplusDay: z.ZodCatch<z.ZodOptional<z.ZodNumber>>;
+        incomeBuffer: z.ZodCatch<z.ZodOptional<z.ZodNumber>>;
         cards: z.ZodEffects<z.ZodCatch<z.ZodArray<z.ZodUnknown, "many">>, {
             accountId: string;
             cutDay: number;
@@ -2652,6 +2679,9 @@ export declare const CashflowConfigReadSchema: z.ZodCatch<z.ZodObject<{
         billAccounts: Record<string, string>;
         incomeAccountId?: string | undefined;
         defaultAccountId?: string | undefined;
+        surplusAccountId?: string | undefined;
+        surplusDay?: number | undefined;
+        incomeBuffer?: number | undefined;
     }, {
         incomeAccountId?: unknown;
         operatingAccountIds?: unknown;
@@ -2660,6 +2690,9 @@ export declare const CashflowConfigReadSchema: z.ZodCatch<z.ZodObject<{
         nonSpendingAccountIds?: unknown;
         categoryAccounts?: unknown;
         billAccounts?: unknown;
+        surplusAccountId?: unknown;
+        surplusDay?: unknown;
+        incomeBuffer?: unknown;
     }>, {
         operatingAccountIds: string[];
         cards: {
@@ -2679,6 +2712,9 @@ export declare const CashflowConfigReadSchema: z.ZodCatch<z.ZodObject<{
         nonSpendingAccountIds?: string[] | undefined;
         categoryAccounts?: Record<string, string> | undefined;
         billAccounts?: Record<string, string> | undefined;
+        surplusAccountId?: string | undefined;
+        surplusDay?: number | undefined;
+        incomeBuffer?: number | undefined;
     }, {
         incomeAccountId?: unknown;
         operatingAccountIds?: unknown;
@@ -2687,6 +2723,9 @@ export declare const CashflowConfigReadSchema: z.ZodCatch<z.ZodObject<{
         nonSpendingAccountIds?: unknown;
         categoryAccounts?: unknown;
         billAccounts?: unknown;
+        surplusAccountId?: unknown;
+        surplusDay?: unknown;
+        incomeBuffer?: unknown;
     }>>;
 }, "strip", z.ZodTypeAny, {
     version: 1;
@@ -2720,6 +2759,9 @@ export declare const CashflowConfigReadSchema: z.ZodCatch<z.ZodObject<{
         nonSpendingAccountIds?: string[] | undefined;
         categoryAccounts?: Record<string, string> | undefined;
         billAccounts?: Record<string, string> | undefined;
+        surplusAccountId?: string | undefined;
+        surplusDay?: number | undefined;
+        incomeBuffer?: number | undefined;
     };
 }, {
     version?: unknown;
@@ -2926,7 +2968,7 @@ export interface ProjectedTransfer {
     fromId: string;
     toId: string;
     amountPrimary: number;
-    reason: 'cardPayment' | 'autoTopUp';
+    reason: 'cardPayment' | 'autoTopUp' | 'surplus';
 }
 /** Account a bill or a variable category is paid from, and how it was chosen. */
 export interface AccountAssignment {

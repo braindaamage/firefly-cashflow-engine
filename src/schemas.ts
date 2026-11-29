@@ -413,6 +413,23 @@ export const AccountsConfigSchema = z
       .record(z.string().min(1))
       .optional()
       .describe('Bill id → account it is paid from (overrides the inference)'),
+    surplusAccountId: z
+      .string()
+      .min(1)
+      .optional()
+      .describe('Asset account (not a card, different from incomeAccountId) that receives what the income account has left over each month; needs incomeAccountId'),
+    surplusDay: z
+      .number()
+      .int()
+      .min(1)
+      .max(31)
+      .optional()
+      .describe('Day of the month the surplus is moved (clamped to the month length; default: the last day of each month)'),
+    incomeBuffer: z
+      .number()
+      .min(0)
+      .optional()
+      .describe("Amount, in the income account's currency, that stays in the income account when the surplus is moved (default 0)"),
   })
   .strict()
 export type AccountsConfig = z.infer<typeof AccountsConfigSchema>
@@ -451,6 +468,9 @@ const AccountsConfigReadSchema = z
     nonSpendingAccountIds: z.array(z.unknown()).catch(() => []).transform((xs) => xs.filter((x): x is string => typeof x === 'string' && x.length > 0)),
     categoryAccounts: z.record(z.unknown()).catch(() => ({})).transform(validEntries),
     billAccounts: z.record(z.unknown()).catch(() => ({})).transform(validEntries),
+    surplusAccountId: z.string().min(1).optional().catch(undefined),
+    surplusDay: z.number().int().min(1).max(31).optional().catch(undefined),
+    incomeBuffer: z.number().min(0).optional().catch(undefined),
     cards: z
       .array(z.unknown())
       .catch(() => [])
@@ -471,6 +491,9 @@ const AccountsConfigReadSchema = z
     }
     if (a.incomeAccountId !== undefined) out.incomeAccountId = a.incomeAccountId
     if (a.defaultAccountId !== undefined) out.defaultAccountId = a.defaultAccountId
+    if (a.surplusAccountId !== undefined) out.surplusAccountId = a.surplusAccountId
+    if (a.surplusDay !== undefined) out.surplusDay = a.surplusDay
+    if (a.incomeBuffer !== undefined) out.incomeBuffer = a.incomeBuffer
     return out
   })
   .catch(() => defaultAccountsConfig())
@@ -727,7 +750,7 @@ export interface ProjectedTransfer {
   fromId: string
   toId: string
   amountPrimary: number
-  reason: 'cardPayment' | 'autoTopUp'
+  reason: 'cardPayment' | 'autoTopUp' | 'surplus'
 }
 
 /** Account a bill or a variable category is paid from, and how it was chosen. */

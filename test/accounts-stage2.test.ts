@@ -285,3 +285,129 @@ describe('stage 2 review fixes', () => {
     expect(r.warnings.some((w) => w.code === 'overdraft')).toBe(false)
   })
 })
+
+describe('surplus account', () => {
+  const accs = (wise = 1000) => ({
+    accounts: [account({ id: 'wise', name: 'Wise', currentBalance: wise }), account({ id: 'sav', name: 'Savings', currentBalance: 0 }), account({ id: 'ab', name: 'ABANCA', currentBalance: 0 })],
+  })
+  const surplus = (r: ProjectionResult) => r.accountBalances.transfers.filter((t) => t.reason === 'surplus')
+
+  it('moves the leftover on the last day of each month; the income account ends at the buffer', () => {
+    const r = run(
+      [income({ id: 'sal', date: '2026-12-01', amount: 500, destinationAccountId: 'wise' }), payment({ id: 'p', date: '2026-12-10', amount: 100, sourceAccountId: 'wise' })],
+      accs(),
+      accounts({ incomeAccountId: 'wise', surplusAccountId: 'sav', incomeBuffer: 200 }),
+    )
+    expectInvariant(r)
+    expect(surplus(r)).toEqual([
+      { date: '2026-11-30', fromId: 'wise', toId: 'sav', amountPrimary: 800, reason: 'surplus' },
+      { date: '2026-12-31', fromId: 'wise', toId: 'sav', amountPrimary: 400, reason: 'surplus' },
+    ])
+    expect(row(r, 'wise').endOfMonthPrimary).toEqual([200, 200, 200])
+    expect(row(r, 'sav').endOfMonthPrimary).toEqual([800, 1200, 1200])
+    expect(r.warnings.filter((w) => w.code === 'invalidAccountsConfig')).toEqual([])
+  })
+
+  it('surplusDay mid-month reserves the income account own later payments', () => {
+    const r = run(
+      [payment({ id: 'p', date: '2026-12-20', amount: 300, sourceAccountId: 'wise' })],
+      accs(),
+      accounts({ incomeAccountId: 'wise', surplusAccountId: 'sav', surplusDay: 15 }),
+    )
+    expectInvariant(r)
+    // Nov 15 is past: first move is Dec 15, keeping the 300 still to pay on Dec 20; the payment is then covered.
+    expect(surplus(r)).toEqual([{ date: '2026-12-15', fromId: 'wise', toId: 'sav', amountPrimary: 700, reason: 'surplus' }])
+    expect(row(r, 'wise').endOfMonthPrimary).toEqual([1000, 0, 0])
+    expect(row(r, 'sav').endOfMonthPrimary).toEqual([0, 700, 700])
+    expect(row(r, 'wise').minPrimary).toBe(0)
+  })
+
+  it('surplusDay is clamped to the month length and counts today', () => {
+    const r = run([], accs(), accounts({ incomeAccountId: 'wise', surplusAccountId: 'sav', surplusDay: 29 }), 3)
+    expect(surplus(r).map((t) => t.date)).toEqual(['2026-11-29'])
+    const r2 = run([payment({ id: 'x', date: '2027-02-02', amount: 10, sourceAccountId: 'ab' })], { accounts: accs(0).accounts }, accounts({ incomeAccountId: 'wise', surplusAccountId: 'sav', surplusDay: 31 }), 3)
+    expect(surplus(r2)).toEqual([])
+    const r3 = run([income({ id: 'i', date: '2027-02-01', amount: 100, destinationAccountId: 'wise' })], { accounts: accs(0).accounts }, accounts({ incomeAccountId: 'wise', surplusAccountId: 'sav', surplusDay: 31 }), 3)
+    expectInvariant(r3)
+    expect(surplus(r3).map((t) => t.date)).toEqual(['2027-02-28'])
+  })
+
+  it('the buffer is in the income account currency (USD income, EUR primary)', () => {
+    const r = run(
+      [],
+      { accounts: [account({ id: 'wise', name: 'Wise USD', currency: 'USD', currentBalance: 1000, pcCurrentBalance: 900 }), account({ id: 'sav', name: 'Savings' })] },
+      accounts({ incomeAccountId: 'wise', surplusAccountId: 'sav', incomeBuffer: 100 }),
+      1,
+    )
+    expectInvariant(r)
+    // factor 0.9: 100 USD = 90 EUR stay behind.
+    expect(surplus(r)).toEqual([{ date: '2026-11-30', fromId: 'wise', toId: 'sav', amountPrimary: 810, reason: 'surplus' }])
+    expect(row(r, 'wise').endOfMonthPrimary[0]).toBe(90)
+    expect(row(r, 'wise').endOfMonth[0]).toBe(100)
+  })
+
+  it('without an income account there is no surplus', () => {
+    const r = run([], accs(), accounts({ surplusAccountId: 'sav' }))
+    expect(surplus(r)).toEqual([])
+    expectInvariant(r)
+  })
+
+  it('an invalid surplus account warns and turns the feature off', () => {
+    for (const id of ['ghost', 'wise', 'card']) {
+      const r = run(
+        [],
+        { accounts: [...accs().accounts, account({ id: 'card', name: 'Visa', role: 'ccAsset' })] },
+        accounts({ incomeAccountId: 'wise', surplusAccountId: id }),
+      )
+      expect(surplus(r)).toEqual([])
+      expect(r.warnings.filter((w) => w.code === 'invalidAccountsConfig').map((w) => w.accountId)).toEqual([id])
+      expectInvariant(r)
+    }
+  })
+
+  it('a surplus account that is also operating gets top-ups when short and the surplus at month end', () => {
+    const r = run(
+      [payment({ id: 'p', date: '2026-12-05', amount: 300, sourceAccountId: 'sav' })],
+      accs(),
+      accounts({ incomeAccountId: 'wise', operatingAccountIds: ['sav'], surplusAccountId: 'sav' }),
+    )
+    expectInvariant(r)
+    expect(r.accountBalances.transfers).toEqual([
+      { date: '2026-11-30', fromId: 'wise', toId: 'sav', amountPrimary: 1000, reason: 'surplus' },
+    ])
+    // Dec 5: Savings pays 300 from the 1000 it already holds; no top-up needed.
+    expect(row(r, 'sav').endOfMonthPrimary).toEqual([1000, 700, 700])
+    const r2 = run(
+      [payment({ id: 'p', date: '2026-12-05', amount: 300, sourceAccountId: 'sav' }), income({ id: 'i', date: '2026-12-02', amount: 100, destinationAccountId: 'wise' })],
+      accs(0),
+      accounts({ incomeAccountId: 'wise', operatingAccountIds: ['sav'], surplusAccountId: 'sav' }),
+    )
+    expectInvariant(r2)
+    // Wise has 100 on Dec 2: it tops up Savings (100 of the 300) on Dec 5; nothing left for the surplus at month end.
+    expect(r2.accountBalances.transfers).toEqual([{ date: '2026-12-05', fromId: 'wise', toId: 'sav', amountPrimary: 100, reason: 'autoTopUp' }])
+    // Later income first covers what Savings still lacks (aggregated into the Dec 5 top-up: 100 + 200); the rest is surplus at month end.
+    const r3 = run(
+      [payment({ id: 'p', date: '2026-12-05', amount: 300, sourceAccountId: 'sav' }), income({ id: 'i', date: '2026-12-02', amount: 100, destinationAccountId: 'wise' }), income({ id: 'j', date: '2026-12-20', amount: 250, destinationAccountId: 'wise' })],
+      accs(0),
+      accounts({ incomeAccountId: 'wise', operatingAccountIds: ['sav'], surplusAccountId: 'sav' }),
+    )
+    expectInvariant(r3)
+    expect(r3.accountBalances.transfers.map((t) => [t.date, t.reason, t.amountPrimary])).toEqual([
+      ['2026-12-05', 'autoTopUp', 300],
+      ['2026-12-31', 'surplus', 50],
+    ])
+  })
+
+  it('configs without the new fields still parse; the new fields fall back on their own', () => {
+    const old = parseConfig({ accounts: { incomeAccountId: 'w', operatingAccountIds: [], cards: [] } })
+    expect(old.accounts.surplusAccountId).toBeUndefined()
+    const bad = parseConfig({ accounts: { incomeAccountId: 'w', surplusAccountId: 'sav', surplusDay: 40, incomeBuffer: -5 } })
+    expect(bad.accounts).toMatchObject({ incomeAccountId: 'w', surplusAccountId: 'sav' })
+    expect(bad.accounts.surplusDay).toBeUndefined()
+    expect(bad.accounts.incomeBuffer).toBeUndefined()
+    const ok = parseConfig({ accounts: { surplusAccountId: 'sav', surplusDay: 15, incomeBuffer: 50 } })
+    expect(ok.accounts).toMatchObject({ surplusAccountId: 'sav', surplusDay: 15, incomeBuffer: 50 })
+    expect(CashflowConfigSchema.safeParse({ ...defaultConfig(), accounts: { operatingAccountIds: [], cards: [], surplusDay: 32 } }).success).toBe(false)
+    expect(CashflowConfigSchema.safeParse({ ...defaultConfig(), accounts: { operatingAccountIds: [], cards: [], surplusAccountId: 'a', surplusDay: 31, incomeBuffer: 0 } }).success).toBe(true)
+  })
+})

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.0
+
+Funcionalidad nueva (cuenta de excedente), así que sube la minor.
+
+- Cuenta de excedente en el saldo por cuenta: `accounts.surplusAccountId` (activo que no sea tarjeta, del libro y distinto de `incomeAccountId`; si no, `invalidAccountsConfig` y la función queda apagada), `accounts.surplusDay` (entero 1–31, ajustado a la longitud del mes; por defecto el último día de cada mes) y `accounts.incomeBuffer` (≥ 0, en la moneda de la cuenta de ingresos; por defecto 0). Los tres son opcionales en el esquema estricto y en la lectura tolerante cada uno cae por separado, así que las configuraciones guardadas siguen valiendo.
+- Mecánica: nueva fase final del día, después de las recargas y los cortes. El día de excedente de cada mes (desde hoy, hoy incluido) se traslada de la cuenta de ingresos a la de excedente `max(0, saldo de ingresos − reserva hasta fin de mes − incomeBuffer × factor)`, la misma reserva que limita las recargas, si supera 0,005. Exige `incomeAccountId`; sin él no se hace nada.
+- `ProjectedTransfer.reason` gana `'surplus'` (una transferencia por mes, sin agregar y sin aviso). La suma de las filas sigue siendo `balance` (`check` a 0). La cuenta de excedente también puede ser operativa: recibe recargas cuando le faltan fondos y el excedente a fin de mes.
+
 ## 0.2.0
 
 Mismo código que la etiqueta v0.1.10, republicado con la versión correcta: añade funcionalidad, así que sube la minor. De aquí en adelante, funcionalidad nueva sube la minor y los arreglos el patch. Las 0.1.6–0.1.9 también añadieron funcionalidad; se dejan como están.

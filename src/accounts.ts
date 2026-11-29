@@ -199,6 +199,11 @@ export function computeAccountBalances(input: AccountBalancesInput): AccountBala
     configIssue(`accounts.incomeAccountId ${incomeId} is not an active, non-card asset account included in the balance: no automatic top-ups`, incomeId)
     incomeId = null
   }
+  let surplusId: string | null = accCfg.surplusAccountId ?? null
+  if (surplusId && (!ledger.has(surplusId) || ledger.get(surplusId)!.kind === 'card' || surplusId === accCfg.incomeAccountId)) {
+    configIssue(`accounts.surplusAccountId ${surplusId} is not an active, non-card asset account included in the balance and different from incomeAccountId: no surplus transfers`, surplusId)
+    surplusId = null
+  }
   const operating: string[] = []
   for (const id of accCfg.operatingAccountIds) {
     const acc = ledger.get(id)
@@ -383,6 +388,7 @@ export function computeAccountBalances(input: AccountBalancesInput): AccountBala
   const openRuns = new Map<string, OverdraftRun>()
   const all = [...ledger.values(), unassigned]
   const incomeAcc = incomeId ? ledger.get(incomeId)! : null
+  const surplusAcc = surplusId && incomeAcc ? ledger.get(surplusId)! : null
 
   // ── Reserve of the income account: what it will still pay itself this month ──
   // Pay dates of the cards paid from the income account (same schedule as the loop: cuts before today and in the horizon).
@@ -476,7 +482,16 @@ export function computeAccountBalances(input: AccountBalancesInput): AccountBala
     for (const card of cards) {
       if (date === dayOf(month, card.cfg.cutDay)) schedulePayment(card, date, Math.max(0, -card.acc.bal))
     }
-    // 6. overdrafts, minimums and month ends
+    // 6. surplus: on the surplus day, what the income account keeps beyond its own reserve and buffer goes to the surplus account
+    if (incomeAcc && surplusAcc) {
+      const end = lastDayOfMonth(month)
+      const surplusDate = accCfg.surplusDay === undefined ? end : dayOf(month, accCfg.surplusDay)
+      if (date === surplusDate) {
+        const amount = Math.max(0, incomeAcc.bal - reserveAfter(date, end) - (accCfg.incomeBuffer ?? 0) * incomeAcc.factor)
+        if (amount > EPS) transfer(date, incomeAcc, surplusAcc, amount, 'surplus')
+      }
+    }
+    // 7. overdrafts, minimums and month ends
     for (const acc of all) {
       if (acc.bal < acc.min) {
         acc.min = acc.bal
