@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.3
+
+- Filas de series con nombre legible: parte común de las descripciones sin «cuota n/N» (`seriesLabel`, exportada).
+
 ## 0.1.2
 
 - `ItemsDocSchema` acepta `updatedAt` nulo o ausente (Firefly guarda `''` como `null` en las preferencias) y lo normaliza a `''`.

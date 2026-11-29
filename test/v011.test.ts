@@ -186,3 +186,12 @@ describe('v0.1.2: items doc with updatedAt null (Firefly stores "" as null)', ()
     expect(ItemsDocSchema.parse({ version: 1, rev: 3, items: [] }).updatedAt).toBe('')
   })
 })
+
+describe('v0.1.3: readable series labels', () => {
+  it('uses the common part of the descriptions', async () => {
+    const { seriesLabel } = await import('../src/compute.js')
+    expect(seriesLabel(['M100 Renta 2025 - cuota 4/12', 'M100 Renta 2025 - cuota 5/12', 'M100 Renta 2025 - cuota 12/12'])).toBe('M100 Renta 2025')
+    expect(seriesLabel(['M130 Q4 2026 - pago parcial', 'M130 Q4 2026 - cuota 1/3'])).toBe('M130 Q4 2026')
+    expect(seriesLabel(['Ab 1', 'Xy 2'])).toBeNull()
+  })
+})

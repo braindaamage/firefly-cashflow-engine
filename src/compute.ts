@@ -570,6 +570,10 @@ function runCore(
   for (const [key, descs] of seriesDescriptions) {
     const row = paymentRows.get(key)!
     if (descs.size === 1) row.label = [...descs][0]!
+    else {
+      const common = seriesLabel([...descs])
+      if (common) row.label = common
+    }
   }
   const paymentRowList = [...paymentRows.values()].sort(
     (a, b) => a.sortKey.localeCompare(b.sortKey) || a.label.localeCompare(b.label),
@@ -877,4 +881,29 @@ export function computeProjection(input: ComputeInput): ProjectionResult {
       scenario,
     },
   }
+}
+
+/**
+ * Readable label for a series whose items have different descriptions
+ * ("M100 Renta 2025 - cuota 4/12", "… cuota 5/12" → "M100 Renta 2025").
+ * Returns null when the common part is too short to be useful.
+ */
+export function seriesLabel(descriptions: string[]): string | null {
+  if (descriptions.length === 0) return null
+  let prefix = descriptions[0]!
+  for (const d of descriptions.slice(1)) {
+    let i = 0
+    while (i < prefix.length && i < d.length && prefix[i] === d[i]) i++
+    prefix = prefix.slice(0, i)
+  }
+  // If the prefix stops in the middle of a word or number, drop that partial token.
+  const alnum = /[\p{L}\p{N}]/u
+  const cutMidToken = descriptions.some((d) => d.length > prefix.length && alnum.test(d[prefix.length]!))
+  if (cutMidToken && prefix.length > 0 && alnum.test(prefix[prefix.length - 1]!)) {
+    prefix = prefix.replace(/[\p{L}\p{N}]+$/u, '')
+  }
+  const trailing = /[\s\-–—:·,/()#]+$/
+  let label = prefix.replace(trailing, '')
+  label = label.replace(/\b(cuotas?|plazos?|pagos?(\s+parcial)?|installments?|instalments?)$/i, '').replace(trailing, '')
+  return label.length >= 3 ? label : null
 }

@@ -33,3 +33,9 @@ export declare function incomeOccurrences(item: IncomeItem, from: string, to: st
  * amounts are in the primary currency, rounded to 2 decimals only at the end.
  */
 export declare function computeProjection(input: ComputeInput): ProjectionResult;
+/**
+ * Readable label for a series whose items have different descriptions
+ * ("M100 Renta 2025 - cuota 4/12", "… cuota 5/12" → "M100 Renta 2025").
+ * Returns null when the common part is too short to be useful.
+ */
+export declare function seriesLabel(descriptions: string[]): string | null;
