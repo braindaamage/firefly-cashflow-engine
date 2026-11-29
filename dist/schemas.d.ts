@@ -374,6 +374,7 @@ export declare const CategoryOverrideItemSchema: z.ZodObject<{
         from: string;
         to?: string | undefined;
     }>, "many">>;
+    accountId: z.ZodOptional<z.ZodString>;
     description: z.ZodOptional<z.ZodString>;
     id: z.ZodString;
     notes: z.ZodOptional<z.ZodString>;
@@ -387,6 +388,7 @@ export declare const CategoryOverrideItemSchema: z.ZodObject<{
     category: string;
     id: string;
     from: string;
+    accountId?: string | undefined;
     description?: string | undefined;
     notes?: string | undefined;
     createdAt?: string | undefined;
@@ -405,6 +407,7 @@ export declare const CategoryOverrideItemSchema: z.ZodObject<{
     category: string;
     id: string;
     from: string;
+    accountId?: string | undefined;
     description?: string | undefined;
     notes?: string | undefined;
     createdAt?: string | undefined;
@@ -480,6 +483,7 @@ export declare const BillAdjustmentItemSchema: z.ZodObject<{
         } | undefined;
         to?: string | undefined;
     }>, "many">>;
+    accountId: z.ZodOptional<z.ZodString>;
     description: z.ZodOptional<z.ZodString>;
     id: z.ZodString;
     notes: z.ZodOptional<z.ZodString>;
@@ -492,6 +496,7 @@ export declare const BillAdjustmentItemSchema: z.ZodObject<{
     kind: "billAdjustment";
     id: string;
     from: string;
+    accountId?: string | undefined;
     currency?: string | undefined;
     description?: string | undefined;
     range?: {
@@ -520,6 +525,7 @@ export declare const BillAdjustmentItemSchema: z.ZodObject<{
     kind: "billAdjustment";
     id: string;
     from: string;
+    accountId?: string | undefined;
     currency?: string | undefined;
     description?: string | undefined;
     range?: {
@@ -777,6 +783,7 @@ export declare const ItemSchema: z.ZodEffects<z.ZodDiscriminatedUnion<"kind", [z
         from: string;
         to?: string | undefined;
     }>, "many">>;
+    accountId: z.ZodOptional<z.ZodString>;
     description: z.ZodOptional<z.ZodString>;
     id: z.ZodString;
     notes: z.ZodOptional<z.ZodString>;
@@ -790,6 +797,7 @@ export declare const ItemSchema: z.ZodEffects<z.ZodDiscriminatedUnion<"kind", [z
     category: string;
     id: string;
     from: string;
+    accountId?: string | undefined;
     description?: string | undefined;
     notes?: string | undefined;
     createdAt?: string | undefined;
@@ -808,6 +816,7 @@ export declare const ItemSchema: z.ZodEffects<z.ZodDiscriminatedUnion<"kind", [z
     category: string;
     id: string;
     from: string;
+    accountId?: string | undefined;
     description?: string | undefined;
     notes?: string | undefined;
     createdAt?: string | undefined;
@@ -881,6 +890,7 @@ export declare const ItemSchema: z.ZodEffects<z.ZodDiscriminatedUnion<"kind", [z
         } | undefined;
         to?: string | undefined;
     }>, "many">>;
+    accountId: z.ZodOptional<z.ZodString>;
     description: z.ZodOptional<z.ZodString>;
     id: z.ZodString;
     notes: z.ZodOptional<z.ZodString>;
@@ -893,6 +903,7 @@ export declare const ItemSchema: z.ZodEffects<z.ZodDiscriminatedUnion<"kind", [z
     kind: "billAdjustment";
     id: string;
     from: string;
+    accountId?: string | undefined;
     currency?: string | undefined;
     description?: string | undefined;
     range?: {
@@ -921,6 +932,7 @@ export declare const ItemSchema: z.ZodEffects<z.ZodDiscriminatedUnion<"kind", [z
     kind: "billAdjustment";
     id: string;
     from: string;
+    accountId?: string | undefined;
     currency?: string | undefined;
     description?: string | undefined;
     range?: {
@@ -1004,6 +1016,7 @@ export declare const ItemSchema: z.ZodEffects<z.ZodDiscriminatedUnion<"kind", [z
     category: string;
     id: string;
     from: string;
+    accountId?: string | undefined;
     description?: string | undefined;
     notes?: string | undefined;
     createdAt?: string | undefined;
@@ -1021,6 +1034,7 @@ export declare const ItemSchema: z.ZodEffects<z.ZodDiscriminatedUnion<"kind", [z
     kind: "billAdjustment";
     id: string;
     from: string;
+    accountId?: string | undefined;
     currency?: string | undefined;
     description?: string | undefined;
     range?: {
@@ -1104,6 +1118,7 @@ export declare const ItemSchema: z.ZodEffects<z.ZodDiscriminatedUnion<"kind", [z
     category: string;
     id: string;
     from: string;
+    accountId?: string | undefined;
     description?: string | undefined;
     notes?: string | undefined;
     createdAt?: string | undefined;
@@ -1121,6 +1136,7 @@ export declare const ItemSchema: z.ZodEffects<z.ZodDiscriminatedUnion<"kind", [z
     kind: "billAdjustment";
     id: string;
     from: string;
+    accountId?: string | undefined;
     currency?: string | undefined;
     description?: string | undefined;
     range?: {
@@ -1383,6 +1399,7 @@ export declare const ItemsDocSchema: z.ZodEffects<z.ZodObject<{
             from: string;
             to?: string | undefined;
         }>, "many">>;
+        accountId: z.ZodOptional<z.ZodString>;
         description: z.ZodOptional<z.ZodString>;
         id: z.ZodString;
         notes: z.ZodOptional<z.ZodString>;
@@ -1396,6 +1413,7 @@ export declare const ItemsDocSchema: z.ZodEffects<z.ZodObject<{
         category: string;
         id: string;
         from: string;
+        accountId?: string | undefined;
         description?: string | undefined;
         notes?: string | undefined;
         createdAt?: string | undefined;
@@ -1414,6 +1432,7 @@ export declare const ItemsDocSchema: z.ZodEffects<z.ZodObject<{
         category: string;
         id: string;
         from: string;
+        accountId?: string | undefined;
         description?: string | undefined;
         notes?: string | undefined;
         createdAt?: string | undefined;
@@ -1487,6 +1506,7 @@ export declare const ItemsDocSchema: z.ZodEffects<z.ZodObject<{
             } | undefined;
             to?: string | undefined;
         }>, "many">>;
+        accountId: z.ZodOptional<z.ZodString>;
         description: z.ZodOptional<z.ZodString>;
         id: z.ZodString;
         notes: z.ZodOptional<z.ZodString>;
@@ -1499,6 +1519,7 @@ export declare const ItemsDocSchema: z.ZodEffects<z.ZodObject<{
         kind: "billAdjustment";
         id: string;
         from: string;
+        accountId?: string | undefined;
         currency?: string | undefined;
         description?: string | undefined;
         range?: {
@@ -1527,6 +1548,7 @@ export declare const ItemsDocSchema: z.ZodEffects<z.ZodObject<{
         kind: "billAdjustment";
         id: string;
         from: string;
+        accountId?: string | undefined;
         currency?: string | undefined;
         description?: string | undefined;
         range?: {
@@ -1610,6 +1632,7 @@ export declare const ItemsDocSchema: z.ZodEffects<z.ZodObject<{
         category: string;
         id: string;
         from: string;
+        accountId?: string | undefined;
         description?: string | undefined;
         notes?: string | undefined;
         createdAt?: string | undefined;
@@ -1627,6 +1650,7 @@ export declare const ItemsDocSchema: z.ZodEffects<z.ZodObject<{
         kind: "billAdjustment";
         id: string;
         from: string;
+        accountId?: string | undefined;
         currency?: string | undefined;
         description?: string | undefined;
         range?: {
@@ -1710,6 +1734,7 @@ export declare const ItemsDocSchema: z.ZodEffects<z.ZodObject<{
         category: string;
         id: string;
         from: string;
+        accountId?: string | undefined;
         description?: string | undefined;
         notes?: string | undefined;
         createdAt?: string | undefined;
@@ -1727,6 +1752,7 @@ export declare const ItemsDocSchema: z.ZodEffects<z.ZodObject<{
         kind: "billAdjustment";
         id: string;
         from: string;
+        accountId?: string | undefined;
         currency?: string | undefined;
         description?: string | undefined;
         range?: {
@@ -1815,6 +1841,7 @@ export declare const ItemsDocSchema: z.ZodEffects<z.ZodObject<{
         category: string;
         id: string;
         from: string;
+        accountId?: string | undefined;
         description?: string | undefined;
         notes?: string | undefined;
         createdAt?: string | undefined;
@@ -1832,6 +1859,7 @@ export declare const ItemsDocSchema: z.ZodEffects<z.ZodObject<{
         kind: "billAdjustment";
         id: string;
         from: string;
+        accountId?: string | undefined;
         currency?: string | undefined;
         description?: string | undefined;
         range?: {
@@ -1919,6 +1947,7 @@ export declare const ItemsDocSchema: z.ZodEffects<z.ZodObject<{
         category: string;
         id: string;
         from: string;
+        accountId?: string | undefined;
         description?: string | undefined;
         notes?: string | undefined;
         createdAt?: string | undefined;
@@ -1936,6 +1965,7 @@ export declare const ItemsDocSchema: z.ZodEffects<z.ZodObject<{
         kind: "billAdjustment";
         id: string;
         from: string;
+        accountId?: string | undefined;
         currency?: string | undefined;
         description?: string | undefined;
         range?: {
@@ -2025,6 +2055,7 @@ export declare const ItemsDocSchema: z.ZodEffects<z.ZodObject<{
         category: string;
         id: string;
         from: string;
+        accountId?: string | undefined;
         description?: string | undefined;
         notes?: string | undefined;
         createdAt?: string | undefined;
@@ -2042,6 +2073,7 @@ export declare const ItemsDocSchema: z.ZodEffects<z.ZodObject<{
         kind: "billAdjustment";
         id: string;
         from: string;
+        accountId?: string | undefined;
         currency?: string | undefined;
         description?: string | undefined;
         range?: {
@@ -2129,6 +2161,7 @@ export declare const ItemsDocSchema: z.ZodEffects<z.ZodObject<{
         category: string;
         id: string;
         from: string;
+        accountId?: string | undefined;
         description?: string | undefined;
         notes?: string | undefined;
         createdAt?: string | undefined;
@@ -2146,6 +2179,7 @@ export declare const ItemsDocSchema: z.ZodEffects<z.ZodObject<{
         kind: "billAdjustment";
         id: string;
         from: string;
+        accountId?: string | undefined;
         currency?: string | undefined;
         description?: string | undefined;
         range?: {
@@ -2318,6 +2352,9 @@ export declare const AccountsConfigSchema: z.ZodObject<{
             amount: number;
         }[] | undefined;
     }>, "many">;
+    nonSpendingAccountIds: z.ZodOptional<z.ZodArray<z.ZodString, "many">>;
+    categoryAccounts: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodString>>;
+    billAccounts: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodString>>;
 }, "strict", z.ZodTypeAny, {
     operatingAccountIds: string[];
     cards: {
@@ -2334,6 +2371,9 @@ export declare const AccountsConfigSchema: z.ZodObject<{
     }[];
     incomeAccountId?: string | undefined;
     defaultAccountId?: string | undefined;
+    nonSpendingAccountIds?: string[] | undefined;
+    categoryAccounts?: Record<string, string> | undefined;
+    billAccounts?: Record<string, string> | undefined;
 }, {
     operatingAccountIds: string[];
     cards: {
@@ -2350,6 +2390,9 @@ export declare const AccountsConfigSchema: z.ZodObject<{
     }[];
     incomeAccountId?: string | undefined;
     defaultAccountId?: string | undefined;
+    nonSpendingAccountIds?: string[] | undefined;
+    categoryAccounts?: Record<string, string> | undefined;
+    billAccounts?: Record<string, string> | undefined;
 }>;
 export type AccountsConfig = z.infer<typeof AccountsConfigSchema>;
 /** Strict configuration schema (used when writing). */
@@ -2438,6 +2481,9 @@ export declare const CashflowConfigSchema: z.ZodObject<{
                 amount: number;
             }[] | undefined;
         }>, "many">;
+        nonSpendingAccountIds: z.ZodOptional<z.ZodArray<z.ZodString, "many">>;
+        categoryAccounts: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodString>>;
+        billAccounts: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodString>>;
     }, "strict", z.ZodTypeAny, {
         operatingAccountIds: string[];
         cards: {
@@ -2454,6 +2500,9 @@ export declare const CashflowConfigSchema: z.ZodObject<{
         }[];
         incomeAccountId?: string | undefined;
         defaultAccountId?: string | undefined;
+        nonSpendingAccountIds?: string[] | undefined;
+        categoryAccounts?: Record<string, string> | undefined;
+        billAccounts?: Record<string, string> | undefined;
     }, {
         operatingAccountIds: string[];
         cards: {
@@ -2470,6 +2519,9 @@ export declare const CashflowConfigSchema: z.ZodObject<{
         }[];
         incomeAccountId?: string | undefined;
         defaultAccountId?: string | undefined;
+        nonSpendingAccountIds?: string[] | undefined;
+        categoryAccounts?: Record<string, string> | undefined;
+        billAccounts?: Record<string, string> | undefined;
     }>>;
 }, "strip", z.ZodTypeAny, {
     version: 1;
@@ -2500,6 +2552,9 @@ export declare const CashflowConfigSchema: z.ZodObject<{
         }[];
         incomeAccountId?: string | undefined;
         defaultAccountId?: string | undefined;
+        nonSpendingAccountIds?: string[] | undefined;
+        categoryAccounts?: Record<string, string> | undefined;
+        billAccounts?: Record<string, string> | undefined;
     };
 }, {
     version: 1;
@@ -2530,6 +2585,9 @@ export declare const CashflowConfigSchema: z.ZodObject<{
         }[];
         incomeAccountId?: string | undefined;
         defaultAccountId?: string | undefined;
+        nonSpendingAccountIds?: string[] | undefined;
+        categoryAccounts?: Record<string, string> | undefined;
+        billAccounts?: Record<string, string> | undefined;
     } | undefined;
 }>;
 export type CashflowConfig = z.infer<typeof CashflowConfigSchema>;
@@ -2560,6 +2618,9 @@ export declare const CashflowConfigReadSchema: z.ZodCatch<z.ZodObject<{
         incomeAccountId: z.ZodCatch<z.ZodOptional<z.ZodString>>;
         operatingAccountIds: z.ZodCatch<z.ZodArray<z.ZodString, "many">>;
         defaultAccountId: z.ZodCatch<z.ZodOptional<z.ZodString>>;
+        nonSpendingAccountIds: z.ZodEffects<z.ZodCatch<z.ZodArray<z.ZodUnknown, "many">>, string[], unknown>;
+        categoryAccounts: z.ZodEffects<z.ZodCatch<z.ZodRecord<z.ZodString, z.ZodUnknown>>, Record<string, string>, unknown>;
+        billAccounts: z.ZodEffects<z.ZodCatch<z.ZodRecord<z.ZodString, z.ZodUnknown>>, Record<string, string>, unknown>;
         cards: z.ZodEffects<z.ZodCatch<z.ZodArray<z.ZodUnknown, "many">>, {
             accountId: string;
             cutDay: number;
@@ -2586,6 +2647,9 @@ export declare const CashflowConfigReadSchema: z.ZodCatch<z.ZodObject<{
                 amount: number;
             }[] | undefined;
         }[];
+        nonSpendingAccountIds: string[];
+        categoryAccounts: Record<string, string>;
+        billAccounts: Record<string, string>;
         incomeAccountId?: string | undefined;
         defaultAccountId?: string | undefined;
     }, {
@@ -2593,6 +2657,9 @@ export declare const CashflowConfigReadSchema: z.ZodCatch<z.ZodObject<{
         operatingAccountIds?: unknown;
         defaultAccountId?: unknown;
         cards?: unknown;
+        nonSpendingAccountIds?: unknown;
+        categoryAccounts?: unknown;
+        billAccounts?: unknown;
     }>, {
         operatingAccountIds: string[];
         cards: {
@@ -2609,11 +2676,17 @@ export declare const CashflowConfigReadSchema: z.ZodCatch<z.ZodObject<{
         }[];
         incomeAccountId?: string | undefined;
         defaultAccountId?: string | undefined;
+        nonSpendingAccountIds?: string[] | undefined;
+        categoryAccounts?: Record<string, string> | undefined;
+        billAccounts?: Record<string, string> | undefined;
     }, {
         incomeAccountId?: unknown;
         operatingAccountIds?: unknown;
         defaultAccountId?: unknown;
         cards?: unknown;
+        nonSpendingAccountIds?: unknown;
+        categoryAccounts?: unknown;
+        billAccounts?: unknown;
     }>>;
 }, "strip", z.ZodTypeAny, {
     version: 1;
@@ -2644,6 +2717,9 @@ export declare const CashflowConfigReadSchema: z.ZodCatch<z.ZodObject<{
         }[];
         incomeAccountId?: string | undefined;
         defaultAccountId?: string | undefined;
+        nonSpendingAccountIds?: string[] | undefined;
+        categoryAccounts?: Record<string, string> | undefined;
+        billAccounts?: Record<string, string> | undefined;
     };
 }, {
     version?: unknown;
@@ -2732,8 +2808,12 @@ export interface ProjectionData {
     };
 }
 export type WarningCode = 'overdue' | 'overdueIncome' | 'possiblyPaid' | 'negativeBalance' | 'negativeBalanceAtMax' | 'noIncome' | 'noHistory' | 'missingRate' | 'unknownBill' | 'unknownAccount' | 'invalidBill' | 'staleRate' | 'overdueBill' | 'topUpNeeded' | 'overdraft' | 'cardDebtGrowing' | 'invalidAccountsConfig';
+/** Why an account goes negative (overdraft warnings). */
+export type WarningCause = 'insufficientFunds' | 'notOperating' | 'noIncomeAccount';
 export interface Warning {
     code: WarningCode;
+    /** overdraft: why the account is not covered by an automatic top-up. */
+    cause?: WarningCause;
     month?: string;
     itemId?: string;
     /** possiblyPaid: candidate journal. */
@@ -2848,10 +2928,27 @@ export interface ProjectedTransfer {
     amountPrimary: number;
     reason: 'cardPayment' | 'autoTopUp';
 }
+/** Account a bill or a variable category is paid from, and how it was chosen. */
+export interface AccountAssignment {
+    kind: 'bill' | 'category';
+    /** Bill id or category name. */
+    key: string;
+    /** Bill name or category name. */
+    label: string;
+    accountId: string;
+    accountName: string;
+    source: 'item' | 'config' | 'inferred' | 'default' | 'unassigned';
+}
 /** Projected balance broken down by asset account. */
 export interface AccountBalances {
     rows: AccountBalanceRow[];
     transfers: ProjectedTransfer[];
+    /**
+     * One entry per bill and per category with projected flows. If an item (billAdjustment / categoryOverride
+     * `accountId`) changes the account in some months, the item-based entry (`source: 'item'`) is listed in addition
+     * to the base one, but only for the accounts actually used by those flows. Sorted by kind, then label.
+     */
+    assignments: AccountAssignment[];
     /** Per month: sum of the rows' `endOfMonthPrimary` minus `balance` (0 when consistent). */
     check: number[];
 }

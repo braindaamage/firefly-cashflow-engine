@@ -10,7 +10,7 @@ function run(items: Item[], d: Partial<ProjectionData>, c: Partial<CashflowConfi
   return computeProjection({ today: TODAY, data: data(d), config: config({ horizonMonths, ...c }), items })
 }
 function accounts(p: Partial<AccountsConfig>): { accounts: AccountsConfig } {
-  return { accounts: { operatingAccountIds: [], cards: [], ...p } }
+  return { accounts: { operatingAccountIds: [], cards: [], nonSpendingAccountIds: [], categoryAccounts: {}, billAccounts: {}, ...p } }
 }
 const row = (r: ProjectionResult, id: string) => {
   const x = r.accountBalances.rows.find((a) => a.id === id)
@@ -75,7 +75,7 @@ describe('balance by account: invariant', () => {
     const r = run(
       [payment({ id: 'p', date: '2026-12-10', amount: 100 })],
       { accounts: [account({ id: '1', currentBalance: 500 })] },
-      { accounts: { operatingAccountIds: [], cards: [] } },
+      { accounts: { operatingAccountIds: [], cards: [], nonSpendingAccountIds: [], categoryAccounts: {}, billAccounts: {} } },
     )
     expectInvariant(r)
     // The payment has no account and there is no default: unassigned.
@@ -271,7 +271,8 @@ describe('balance by account: top-ups and overdrafts', () => {
     expect(od.map((w) => [w.month, w.accountId, w.date, w.amount])).toEqual([
       ['2026-12', 'a', '2026-12-10', -250],
     ]) // one warning per negative run, not one per month
-    expect(od[0]!.message).toBe('Small goes negative on 2026-12-10 (minimum -250.00 EUR on 2026-12-20); still negative at the end of the horizon')
+    expect(od[0]!.message).toBe('Small goes negative on 2026-12-10 (minimum -250.00 EUR on 2026-12-20); still negative at the end of the horizon — not in operatingAccountIds, so no automatic top-ups')
+    expect(od[0]!.cause).toBe('notOperating')
     expect(row(r, 'a').minPrimary).toBe(-250)
     expect(row(r, 'a').minDate).toBe('2026-12-20')
     expect(r.warnings.some((w) => w.code === 'topUpNeeded')).toBe(false)
@@ -281,11 +282,11 @@ describe('balance by account: top-ups and overdrafts', () => {
 describe('accounts configuration', () => {
   it('old stored configs without accounts parse with the default', () => {
     const c = parseConfig({ horizonMonths: 6, rangeMode: 'max' })
-    expect(c.accounts).toEqual({ operatingAccountIds: [], cards: [] })
-    expect(defaultConfig().accounts).toEqual({ operatingAccountIds: [], cards: [] })
+    expect(c.accounts).toEqual({ operatingAccountIds: [], cards: [], nonSpendingAccountIds: [], categoryAccounts: {}, billAccounts: {} })
+    expect(defaultConfig().accounts).toEqual({ operatingAccountIds: [], cards: [], nonSpendingAccountIds: [], categoryAccounts: {}, billAccounts: {} })
     const { accounts: _omit, ...old } = defaultConfig()
     const strict = CashflowConfigSchema.safeParse(old)
-    expect(strict.success && strict.data.accounts).toEqual({ operatingAccountIds: [], cards: [] })
+    expect(strict.success && strict.data.accounts).toEqual({ operatingAccountIds: [], cards: [], nonSpendingAccountIds: [], categoryAccounts: {}, billAccounts: {} })
   })
 
   it('the tolerant parser keeps valid fields and drops invalid cards one by one', () => {
@@ -304,8 +305,11 @@ describe('accounts configuration', () => {
       incomeAccountId: 'wise',
       operatingAccountIds: [],
       cards: [{ accountId: 'c', cutDay: 25, payDay: 1, fromAccountId: 'ab', rule: 'statement' }],
+      nonSpendingAccountIds: [],
+      categoryAccounts: {},
+      billAccounts: {},
     })
-    expect(parseConfig({ accounts: 'broken' }).accounts).toEqual({ operatingAccountIds: [], cards: [] })
+    expect(parseConfig({ accounts: 'broken' }).accounts).toEqual({ operatingAccountIds: [], cards: [], nonSpendingAccountIds: [], categoryAccounts: {}, billAccounts: {} })
   })
 
   it('strict schema: rule fixed requires fixedAmount', () => {

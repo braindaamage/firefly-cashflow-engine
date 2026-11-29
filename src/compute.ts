@@ -532,7 +532,7 @@ function runCore(
       } else if (v !== 0) {
         addToRow(row, i, v)
       }
-      if (v !== 0) flows.push({ kind: 'variable', idx: i, amount: v, category: cat })
+      if (v !== 0) flows.push({ kind: 'variable', idx: i, amount: v, category: cat, ...(o?.accountId ? { itemAccountId: o.accountId } : {}) })
     }
     variableRows.push(row)
   }
@@ -634,7 +634,7 @@ function runCore(
     }
     const adjs = adjustments.filter((a) => a.billId === bill.id)
     /** Price of one occurrence (adjustment winner, its schedule, or the bill's base amount). */
-    const price = (date: string): { v: number; opts: Parameters<typeof addToRow>[3] } | null => {
+    const price = (date: string): { v: number; opts: Parameters<typeof addToRow>[3]; accountId?: string } | null => {
       let winner: BillAdjustmentItem | undefined
       for (const a of adjs) {
         if (a.from <= date && (a.until === undefined || date <= a.until) && (!winner || a.from >= winner.from)) winner = a
@@ -650,6 +650,7 @@ function runCore(
         const f = factorOf(cur) ?? 0
         return {
           v,
+          ...(winner.accountId ? { accountId: winner.accountId } : {}),
           opts: {
             date,
             itemId: winner.id,
@@ -672,7 +673,15 @@ function runCore(
       if (p === null) continue
       addToRow(row, idx, p.v, p.opts)
       monthly[idx]! += p.v
-      flows.push({ kind: 'bill', idx, date: date < today ? today : date, amount: p.v, billId: bill.id })
+      flows.push({
+        kind: 'bill',
+        idx,
+        date: date < today ? today : date,
+        amount: p.v,
+        billId: bill.id,
+        billName: bill.name,
+        ...(p.accountId ? { itemAccountId: p.accountId } : {}),
+      })
     }
     for (const date of planned) row.plan += price(date)?.v ?? 0
     for (const tx of billActual.get(bill.id) ?? []) {

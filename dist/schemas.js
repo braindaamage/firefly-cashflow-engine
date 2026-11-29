@@ -30,11 +30,17 @@ export const DEFAULT_CONFIG = {
     debtLinks: [],
     fxOverrides: {},
     rangeMode: 'mid',
-    accounts: { operatingAccountIds: [], cards: [] },
+    accounts: {
+        operatingAccountIds: [],
+        cards: [],
+        nonSpendingAccountIds: [],
+        categoryAccounts: {},
+        billAccounts: {},
+    },
 };
 /** A fresh copy of the default `accounts` configuration. */
 export function defaultAccountsConfig() {
-    return { operatingAccountIds: [], cards: [] };
+    return { operatingAccountIds: [], cards: [], nonSpendingAccountIds: [], categoryAccounts: {}, billAccounts: {} };
 }
 /** Returns a fresh copy of the default configuration. */
 export function defaultConfig() {
@@ -138,6 +144,11 @@ export const CategoryOverrideItemSchema = z.object({
     amount: finite.nonnegative(),
     currency: CurrencyCodeSchema,
     schedule: z.array(CategoryOverrideScheduleEntrySchema).min(1).optional().describe(SCHEDULE_DESCRIPTION),
+    accountId: z
+        .string()
+        .min(1)
+        .optional()
+        .describe('Account this category is paid from in the months this item covers (balance by account)'),
     description: z.string().optional(),
 });
 const EXTENDS_BILL_DESCRIPTION = "Project occurrences inside this adjustment's window (from–until) with the bill's cadence and day even after the bill's end_date in Firefly; requires `until`";
@@ -154,6 +165,11 @@ export const BillAdjustmentItemSchema = z.object({
     extendsBill: z.boolean().optional().describe(EXTENDS_BILL_DESCRIPTION),
     provisional: z.boolean().optional(),
     schedule: z.array(BillAdjustmentScheduleEntrySchema).min(1).optional().describe(SCHEDULE_DESCRIPTION),
+    accountId: z
+        .string()
+        .min(1)
+        .optional()
+        .describe('Account this bill is paid from in the months this item covers (balance by account)'),
     description: z.string().optional(),
 });
 /**
@@ -330,8 +346,28 @@ export const AccountsConfigSchema = z
         .optional()
         .describe('Account used for flows whose account cannot be inferred (bills, variable spending, payments, income)'),
     cards: z.array(CardConfigSchema).describe('Credit cards: statement cut day, pay day, paying account and rule'),
+    nonSpendingAccountIds: z
+        .array(z.string().min(1))
+        .optional()
+        .describe('Asset accounts the spending inference never picks (e.g. a savings or income-only account)'),
+    categoryAccounts: z
+        .record(z.string().min(1))
+        .optional()
+        .describe('Variable-spending category name → account it is paid from (overrides the inference)'),
+    billAccounts: z
+        .record(z.string().min(1))
+        .optional()
+        .describe('Bill id → account it is paid from (overrides the inference)'),
 })
     .strict();
+/** Keeps only the entries of a stored map whose value is a non-empty string (one bad entry does not drop the map). */
+function validEntries(m) {
+    const out = {};
+    for (const [k, v] of Object.entries(m))
+        if (k && typeof v === 'string' && v.length > 0)
+            out[k] = v;
+    return out;
+}
 /** Strict configuration schema (used when writing). */
 export const CashflowConfigSchema = z.object({
     version: z.literal(1),
@@ -354,6 +390,9 @@ const AccountsConfigReadSchema = z
     incomeAccountId: z.string().min(1).optional().catch(undefined),
     operatingAccountIds: z.array(z.string().min(1)).catch(() => []),
     defaultAccountId: z.string().min(1).optional().catch(undefined),
+    nonSpendingAccountIds: z.array(z.unknown()).catch(() => []).transform((xs) => xs.filter((x) => typeof x === 'string' && x.length > 0)),
+    categoryAccounts: z.record(z.unknown()).catch(() => ({})).transform(validEntries),
+    billAccounts: z.record(z.unknown()).catch(() => ({})).transform(validEntries),
     cards: z
         .array(z.unknown())
         .catch(() => [])
@@ -363,7 +402,13 @@ const AccountsConfigReadSchema = z
     })),
 })
     .transform((a) => {
-    const out = { operatingAccountIds: a.operatingAccountIds, cards: a.cards };
+    const out = {
+        operatingAccountIds: a.operatingAccountIds,
+        cards: a.cards,
+        nonSpendingAccountIds: a.nonSpendingAccountIds,
+        categoryAccounts: a.categoryAccounts,
+        billAccounts: a.billAccounts,
+    };
     if (a.incomeAccountId !== undefined)
         out.incomeAccountId = a.incomeAccountId;
     if (a.defaultAccountId !== undefined)

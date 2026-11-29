@@ -92,6 +92,27 @@ export function computeAccountBalances(input) {
     if (defaultId && !ledger.has(defaultId)) {
         configIssue(`accounts.defaultAccountId ${defaultId} is not an active asset account included in the balance: flows without account go to unassigned`, defaultId);
     }
+    const nonSpending = new Set(accCfg.nonSpendingAccountIds ?? []);
+    for (const id of nonSpending) {
+        if (!ledger.has(id)) {
+            configIssue(`accounts.nonSpendingAccountIds: ${id} is not an active asset account included in the balance: ignored`, id);
+        }
+    }
+    // Configured accounts (config maps and items) fall through to the next candidate when they are not usable; one warning per id.
+    const warnedIds = new Set();
+    const usable = (id, what) => {
+        if (ledger.has(id))
+            return true;
+        if (!warnedIds.has(id)) {
+            warnedIds.add(id);
+            configIssue(`${what}: account ${id} is not an active asset account included in the balance: skipped`, id);
+        }
+        return false;
+    };
+    for (const [cat, id] of Object.entries(accCfg.categoryAccounts ?? {}))
+        usable(id, `accounts.categoryAccounts["${cat}"]`);
+    for (const [billId, id] of Object.entries(accCfg.billAccounts ?? {}))
+        usable(id, `accounts.billAccounts["${billId}"]`);
     let incomeId = accCfg.incomeAccountId ?? null;
     if (incomeId && (!ledger.has(incomeId) || ledger.get(incomeId).kind === 'card')) {
         configIssue(`accounts.incomeAccountId ${incomeId} is not an active, non-card asset account included in the balance: no automatic top-ups`, incomeId);
@@ -131,12 +152,12 @@ export function computeAccountBalances(input) {
     for (const tx of input.transactions) {
         if (tx.type !== 'withdrawal')
             continue;
-        if (tx.billId && tx.sourceId) {
+        if (tx.billId && tx.sourceId && !nonSpending.has(tx.sourceId)) {
             const prev = billAccount.get(tx.billId);
             if (!prev || tx.date >= prev.date)
                 billAccount.set(tx.billId, tx);
         }
-        if (tx.sourceId && input.isHistoryVariable(tx)) {
+        if (tx.sourceId && !nonSpending.has(tx.sourceId) && input.isHistoryVariable(tx)) {
             const v = input.txPrimary(tx);
             if (v === null)
                 continue;
@@ -169,11 +190,34 @@ export function computeAccountBalances(input) {
             byDay.set(date, [e]);
     };
     const monthFlow = new Array(n).fill(0);
+    /** First usable configured candidate; else the inferred account (as is: unknown → unassigned), the default, unassigned. */
+    const pick = (configured, inferred) => {
+        for (const c of configured)
+            if (c.id && usable(c.id, c.what))
+                return { acc: c.id, source: c.source };
+        if (inferred) {
+            const acc = resolve(inferred);
+            return { acc, source: acc === UNASSIGNED_ACCOUNT ? 'unassigned' : 'inferred' };
+        }
+        if (defaultId && ledger.has(defaultId))
+            return { acc: defaultId, source: 'default' };
+        return { acc: UNASSIGNED_ACCOUNT, source: 'unassigned' };
+    };
+    const assignmentMap = new Map();
+    const record = (kind, key, label, acc, source) => {
+        const k = `${kind}\u0000${key}\u0000${acc}\u0000${source}`;
+        if (!assignmentMap.has(k))
+            assignmentMap.set(k, { kind, key, label, accountId: acc, accountName: accOf(acc).name, source });
+    };
     for (const f of input.flows) {
         if (f.idx < 0 || f.idx >= n || f.amount === 0)
             continue;
         if (f.kind === 'variable') {
-            const acc = resolve(categoryAccount.get(f.category), defaultId);
+            const { acc, source } = pick([
+                { id: f.itemAccountId, source: 'item', what: `categoryOverride of ${f.category}` },
+                { id: accCfg.categoryAccounts?.[f.category], source: 'config', what: `accounts.categoryAccounts["${f.category}"]` },
+            ], categoryAccount.get(f.category));
+            record('category', f.category, f.category, acc, source);
             const start = f.idx === 0 ? today : firstDayOfMonth(months[f.idx]);
             const end = lastDayOfMonth(months[f.idx]);
             const days = dayDiff(start, end) + 1;
@@ -187,8 +231,14 @@ export function computeAccountBalances(input) {
             acc = resolve(f.accountId, incomeId ?? undefined, defaultId);
         else if (f.kind === 'payment')
             acc = resolve(f.accountId, defaultId);
-        else
-            acc = resolve(billAccount.get(f.billId)?.sourceId, defaultId);
+        else {
+            const picked = pick([
+                { id: f.itemAccountId, source: 'item', what: `billAdjustment of bill ${f.billId}` },
+                { id: accCfg.billAccounts?.[f.billId], source: 'config', what: `accounts.billAccounts["${f.billId}"]` },
+            ], billAccount.get(f.billId)?.sourceId ?? undefined);
+            acc = picked.acc;
+            record('bill', f.billId, f.billName ?? f.billId, acc, picked.source);
+        }
         const date = f.date < today ? today : f.date;
         const sign = f.kind === 'income' ? 1 : -1;
         add(date, { phase: f.kind === 'income' ? 'income' : 'out', acc, delta: sign * f.amount });
@@ -223,17 +273,76 @@ export function computeAccountBalances(input) {
         schedulePayment(card, cut, Math.max(0, -card.acc.startPrimary - spentSince));
     }
     // ── Daily ledger ──
+    // Card payments are listed one by one; top-ups are aggregated per (receiving account, month) in the output.
     const transfers = [];
+    const topUpTransfers = new Map();
     const transfer = (date, from, to, amount, reason) => {
         from.bal -= amount;
         to.bal += amount;
-        transfers.push({ date, fromId: from.id, toId: to.id, amountPrimary: round2(amount), reason });
+        if (reason === 'autoTopUp') {
+            const key = `${to.id}|${monthOf(date)}`;
+            const prev = topUpTransfers.get(key);
+            if (prev) {
+                prev.raw += amount;
+                return;
+            }
+            const t = { date, fromId: from.id, toId: to.id, amountPrimary: 0, reason, raw: amount };
+            topUpTransfers.set(key, t);
+            transfers.push(t);
+            return;
+        }
+        transfers.push({ date, fromId: from.id, toId: to.id, amountPrimary: 0, reason, raw: amount });
     };
     const topUps = new Map();
     const overdraftRuns = [];
     const openRuns = new Map();
     const all = [...ledger.values(), unassigned];
     const incomeAcc = incomeId ? ledger.get(incomeId) : null;
+    // ── Reserve of the income account: what it will still pay itself this month ──
+    // Pay dates of the cards paid from the income account (same schedule as the loop: cuts before today and in the horizon).
+    const reservedCardDates = new Map();
+    if (incomeAcc) {
+        for (const card of cards) {
+            if (card.from !== incomeAcc.id)
+                continue;
+            const cuts = [];
+            const thisMonthCut = dayOf(monthOf(today), card.cfg.cutDay);
+            cuts.push(thisMonthCut < today ? thisMonthCut : dayOf(addMonthsToMonth(monthOf(today), -1), card.cfg.cutDay));
+            for (const m of months) {
+                const c = dayOf(m, card.cfg.cutDay);
+                if (c >= today)
+                    cuts.push(c);
+            }
+            for (const cut of cuts) {
+                const pay = payDateAfter(cut, card.cfg.payDay);
+                if (pay < today || pay > horizonEnd)
+                    continue;
+                const list = reservedCardDates.get(pay) ?? [];
+                list.push({ card, month: monthOf(pay) });
+                reservedCardDates.set(pay, list);
+            }
+        }
+    }
+    /** Outflows assigned to the income account dated after `date` up to `end` (card payments are estimated). */
+    const reserveAfter = (date, end) => {
+        let r = 0;
+        for (let d = addDays(date, 1); d <= end; d = addDays(d, 1)) {
+            for (const e of byDay.get(d) ?? [])
+                if (e.phase === 'out' && e.acc === incomeAcc.id && e.delta < 0)
+                    r -= e.delta;
+            for (const { card, month } of reservedCardDates.get(d) ?? []) {
+                const override = card.cfg.paymentOverrides?.find((o) => o.month === month);
+                if (override)
+                    r += override.amount * card.acc.factor;
+                // A fixed payment never exceeds the card's debt (same cap as the payment itself).
+                else if (card.cfg.rule === 'fixed')
+                    r += Math.min((card.cfg.fixedAmount ?? 0) * card.acc.factor, Math.max(0, -card.acc.bal));
+                else
+                    r += cardPayments.get(d)?.find((p) => p.card === card)?.due ?? Math.max(0, -card.acc.bal);
+            }
+        }
+        return r;
+    };
     let idx = 0;
     for (let date = today; date <= horizonEnd; date = addDays(date, 1)) {
         while (idx < n - 1 && monthOf(date) > months[idx])
@@ -284,7 +393,8 @@ export function computeAccountBalances(input) {
                 if (acc.bal >= -EPS)
                     continue;
                 const before = acc.bal;
-                const amount = Math.min(-acc.bal, Math.max(0, incomeAcc.bal));
+                const available = Math.max(0, incomeAcc.bal - reserveAfter(date, lastDayOfMonth(month)));
+                const amount = Math.min(-acc.bal, available);
                 if (amount <= EPS)
                     continue;
                 transfer(date, incomeAcc, acc, amount, 'autoTopUp');
@@ -312,7 +422,23 @@ export function computeAccountBalances(input) {
             const run = openRuns.get(acc.id);
             if (acc.bal < -EPS) {
                 if (!run) {
-                    const r = { acc, month, date, min: acc.bal, minDate: date, endDate: null };
+                    let cause;
+                    let suffix = '';
+                    if (acc !== incomeAcc) {
+                        if (incomeAcc && operating.includes(acc.id)) {
+                            cause = 'insufficientFunds';
+                            suffix = ` — not enough funds overall: the income account (${incomeAcc.name}) had nothing available after its own payments this month`;
+                        }
+                        else if (!operating.includes(acc.id)) {
+                            cause = 'notOperating';
+                            suffix = ' — not in operatingAccountIds, so no automatic top-ups';
+                        }
+                        else {
+                            cause = 'noIncomeAccount';
+                            suffix = ' — no income account configured, so no automatic top-ups';
+                        }
+                    }
+                    const r = { acc, month, date, min: acc.bal, minDate: date, endDate: null, ...(cause ? { cause } : {}), suffix };
                     overdraftRuns.push(r);
                     openRuns.set(acc.id, r);
                 }
@@ -345,11 +471,12 @@ export function computeAccountBalances(input) {
     for (const o of overdraftRuns) {
         warnings.push({
             code: 'overdraft',
+            ...(o.cause ? { cause: o.cause } : {}),
             month: o.month,
             accountId: o.acc.id,
             date: o.date,
             amount: round2(o.min),
-            message: `${o.acc.name} goes negative on ${o.date} (minimum ${fmt(o.min / o.acc.factor)} ${o.acc.currency} on ${o.minDate}); ${o.endDate ? `back to ≥ 0 on ${o.endDate}` : 'still negative at the end of the horizon'}`,
+            message: `${o.acc.name} goes negative on ${o.date} (minimum ${fmt(o.min / o.acc.factor)} ${o.acc.currency} on ${o.minDate}); ${o.endDate ? `back to ≥ 0 on ${o.endDate}` : 'still negative at the end of the horizon'}${o.suffix}`,
         });
     }
     // ── Rows ──
@@ -409,5 +536,13 @@ export function computeAccountBalances(input) {
             minDate: acc.minDate,
         };
     });
-    return { accountBalances: { rows, transfers, check }, warnings };
+    const KIND_ORDER = { bill: 0, category: 1 };
+    const SOURCE_ORDER = { item: 0, config: 1, inferred: 2, default: 3, unassigned: 4 };
+    const assignments = [...assignmentMap.values()].sort((a, b) => KIND_ORDER[a.kind] - KIND_ORDER[b.kind] ||
+        a.label.localeCompare(b.label) ||
+        a.key.localeCompare(b.key) ||
+        SOURCE_ORDER[a.source] - SOURCE_ORDER[b.source] ||
+        a.accountId.localeCompare(b.accountId));
+    const outTransfers = transfers.map(({ raw, ...t }) => ({ ...t, amountPrimary: round2(raw) }));
+    return { accountBalances: { rows, transfers: outTransfers, check, assignments }, warnings };
 }

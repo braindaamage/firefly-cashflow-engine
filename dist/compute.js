@@ -438,7 +438,7 @@ function runCore(today, data, config, items, horizonMonths, mode) {
                 addToRow(row, i, v);
             }
             if (v !== 0)
-                flows.push({ kind: 'variable', idx: i, amount: v, category: cat });
+                flows.push({ kind: 'variable', idx: i, amount: v, category: cat, ...(o?.accountId ? { itemAccountId: o.accountId } : {}) });
         }
         variableRows.push(row);
     }
@@ -564,6 +564,7 @@ function runCore(today, data, config, items, horizonMonths, mode) {
                 const f = factorOf(cur) ?? 0;
                 return {
                     v,
+                    ...(winner.accountId ? { accountId: winner.accountId } : {}),
                     opts: {
                         date,
                         itemId: winner.id,
@@ -588,7 +589,15 @@ function runCore(today, data, config, items, horizonMonths, mode) {
                 continue;
             addToRow(row, idx, p.v, p.opts);
             monthly[idx] += p.v;
-            flows.push({ kind: 'bill', idx, date: date < today ? today : date, amount: p.v, billId: bill.id });
+            flows.push({
+                kind: 'bill',
+                idx,
+                date: date < today ? today : date,
+                amount: p.v,
+                billId: bill.id,
+                billName: bill.name,
+                ...(p.accountId ? { itemAccountId: p.accountId } : {}),
+            });
         }
         for (const date of planned)
             row.plan += price(date)?.v ?? 0;

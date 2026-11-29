@@ -33,12 +33,18 @@ export const DEFAULT_CONFIG = {
   debtLinks: [] as { liabilityId: string; billId: string }[],
   fxOverrides: {} as Record<string, number>,
   rangeMode: 'mid' as 'min' | 'mid' | 'max',
-  accounts: { operatingAccountIds: [] as string[], cards: [] as CardConfig[] } as AccountsConfig,
+  accounts: {
+    operatingAccountIds: [] as string[],
+    cards: [] as CardConfig[],
+    nonSpendingAccountIds: [] as string[],
+    categoryAccounts: {} as Record<string, string>,
+    billAccounts: {} as Record<string, string>,
+  } as AccountsConfig,
 }
 
 /** A fresh copy of the default `accounts` configuration. */
 export function defaultAccountsConfig(): AccountsConfig {
-  return { operatingAccountIds: [], cards: [] }
+  return { operatingAccountIds: [], cards: [], nonSpendingAccountIds: [], categoryAccounts: {}, billAccounts: {} }
 }
 
 /** Returns a fresh copy of the default configuration. */
@@ -174,6 +180,11 @@ export const CategoryOverrideItemSchema = z.object({
   amount: finite.nonnegative(),
   currency: CurrencyCodeSchema,
   schedule: z.array(CategoryOverrideScheduleEntrySchema).min(1).optional().describe(SCHEDULE_DESCRIPTION),
+  accountId: z
+    .string()
+    .min(1)
+    .optional()
+    .describe('Account this category is paid from in the months this item covers (balance by account)'),
   description: z.string().optional(),
 })
 export type CategoryOverrideItem = z.infer<typeof CategoryOverrideItemSchema>
@@ -194,6 +205,11 @@ export const BillAdjustmentItemSchema = z.object({
   extendsBill: z.boolean().optional().describe(EXTENDS_BILL_DESCRIPTION),
   provisional: z.boolean().optional(),
   schedule: z.array(BillAdjustmentScheduleEntrySchema).min(1).optional().describe(SCHEDULE_DESCRIPTION),
+  accountId: z
+    .string()
+    .min(1)
+    .optional()
+    .describe('Account this bill is paid from in the months this item covers (balance by account)'),
   description: z.string().optional(),
 })
 export type BillAdjustmentItem = z.infer<typeof BillAdjustmentItemSchema>
@@ -385,9 +401,28 @@ export const AccountsConfigSchema = z
       .optional()
       .describe('Account used for flows whose account cannot be inferred (bills, variable spending, payments, income)'),
     cards: z.array(CardConfigSchema).describe('Credit cards: statement cut day, pay day, paying account and rule'),
+    nonSpendingAccountIds: z
+      .array(z.string().min(1))
+      .optional()
+      .describe('Asset accounts the spending inference never picks (e.g. a savings or income-only account)'),
+    categoryAccounts: z
+      .record(z.string().min(1))
+      .optional()
+      .describe('Variable-spending category name → account it is paid from (overrides the inference)'),
+    billAccounts: z
+      .record(z.string().min(1))
+      .optional()
+      .describe('Bill id → account it is paid from (overrides the inference)'),
   })
   .strict()
 export type AccountsConfig = z.infer<typeof AccountsConfigSchema>
+
+/** Keeps only the entries of a stored map whose value is a non-empty string (one bad entry does not drop the map). */
+function validEntries(m: Record<string, unknown>): Record<string, string> {
+  const out: Record<string, string> = {}
+  for (const [k, v] of Object.entries(m)) if (k && typeof v === 'string' && v.length > 0) out[k] = v
+  return out
+}
 
 /** Strict configuration schema (used when writing). */
 export const CashflowConfigSchema = z.object({
@@ -413,6 +448,9 @@ const AccountsConfigReadSchema = z
     incomeAccountId: z.string().min(1).optional().catch(undefined),
     operatingAccountIds: z.array(z.string().min(1)).catch(() => []),
     defaultAccountId: z.string().min(1).optional().catch(undefined),
+    nonSpendingAccountIds: z.array(z.unknown()).catch(() => []).transform((xs) => xs.filter((x): x is string => typeof x === 'string' && x.length > 0)),
+    categoryAccounts: z.record(z.unknown()).catch(() => ({})).transform(validEntries),
+    billAccounts: z.record(z.unknown()).catch(() => ({})).transform(validEntries),
     cards: z
       .array(z.unknown())
       .catch(() => [])
@@ -424,7 +462,13 @@ const AccountsConfigReadSchema = z
       ),
   })
   .transform((a): AccountsConfig => {
-    const out: AccountsConfig = { operatingAccountIds: a.operatingAccountIds, cards: a.cards }
+    const out: AccountsConfig = {
+      operatingAccountIds: a.operatingAccountIds,
+      cards: a.cards,
+      nonSpendingAccountIds: a.nonSpendingAccountIds,
+      categoryAccounts: a.categoryAccounts,
+      billAccounts: a.billAccounts,
+    }
     if (a.incomeAccountId !== undefined) out.incomeAccountId = a.incomeAccountId
     if (a.defaultAccountId !== undefined) out.defaultAccountId = a.defaultAccountId
     return out
@@ -557,8 +601,13 @@ export type WarningCode =
   | 'cardDebtGrowing'
   | 'invalidAccountsConfig'
 
+/** Why an account goes negative (overdraft warnings). */
+export type WarningCause = 'insufficientFunds' | 'notOperating' | 'noIncomeAccount'
+
 export interface Warning {
   code: WarningCode
+  /** overdraft: why the account is not covered by an automatic top-up. */
+  cause?: WarningCause
   month?: string
   itemId?: string
   /** possiblyPaid: candidate journal. */
@@ -681,10 +730,28 @@ export interface ProjectedTransfer {
   reason: 'cardPayment' | 'autoTopUp'
 }
 
+/** Account a bill or a variable category is paid from, and how it was chosen. */
+export interface AccountAssignment {
+  kind: 'bill' | 'category'
+  /** Bill id or category name. */
+  key: string
+  /** Bill name or category name. */
+  label: string
+  accountId: string
+  accountName: string
+  source: 'item' | 'config' | 'inferred' | 'default' | 'unassigned'
+}
+
 /** Projected balance broken down by asset account. */
 export interface AccountBalances {
   rows: AccountBalanceRow[]
   transfers: ProjectedTransfer[]
+  /**
+   * One entry per bill and per category with projected flows. If an item (billAdjustment / categoryOverride
+   * `accountId`) changes the account in some months, the item-based entry (`source: 'item'`) is listed in addition
+   * to the base one, but only for the accounts actually used by those flows. Sorted by kind, then label.
+   */
+  assignments: AccountAssignment[]
   /** Per month: sum of the rows' `endOfMonthPrimary` minus `balance` (0 when consistent). */
   check: number[]
 }

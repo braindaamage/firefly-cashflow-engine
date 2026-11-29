@@ -17,11 +17,14 @@ export type FlowEvent = {
     date: string;
     amount: number;
     billId: string;
+    billName?: string | undefined;
+    itemAccountId?: string | undefined;
 } | {
     kind: 'variable';
     idx: number;
     amount: number;
     category: string;
+    itemAccountId?: string | undefined;
 } | {
     kind: 'payment';
     idx: number;
