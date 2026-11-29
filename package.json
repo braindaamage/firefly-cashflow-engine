@@ -1,0 +1,49 @@
+{
+  "name": "firefly-cashflow-engine",
+  "version": "0.1.0",
+  "description": "Shared monthly cash-flow projection engine for Firefly III (used by firefly-iii-mcp and firefly-iii-cost-explorer)",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "sideEffects": false,
+  "scripts": {
+    "build": "rm -rf dist && tsc -p tsconfig.build.json",
+    "lint": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "check-dist": "npm run build && git diff --exit-code --stat -- dist && test -z \"$(git status --porcelain -- dist)\""
+  },
+  "keywords": [
+    "firefly-iii",
+    "cashflow",
+    "projection",
+    "finance"
+  ],
+  "author": "braindaamage",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/braindaamage/firefly-cashflow-engine.git"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "zod": "^3.24.2"
+  },
+  "devDependencies": {
+    "typescript": "~5.9.3",
+    "vitest": "^5.1.1"
+  }
+}
