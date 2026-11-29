@@ -156,6 +156,39 @@ function addToRow(row, idx, value, opts = {}) {
     if (opts.scheduleFrom && !c.scheduleFrom.includes(opts.scheduleFrom))
         c.scheduleFrom.push(opts.scheduleFrom);
 }
+/** Group by category, sum per category (round2), and put any rounding residual on the largest one. */
+function buildBreakdown(entries, total) {
+    const byCat = new Map();
+    for (const { tx, v, accountId, accountName } of entries) {
+        const category = tx.category ?? UNCATEGORIZED;
+        let c = byCat.get(category);
+        if (!c) {
+            c = { category, actual: 0, transactions: [], raw: 0 };
+            byCat.set(category, c);
+        }
+        c.raw += v;
+        c.transactions.push({
+            journalId: tx.journalId,
+            groupId: tx.groupId,
+            date: tx.date,
+            description: tx.description,
+            accountId,
+            accountName,
+            amount: tx.amount,
+            currency: tx.currency,
+            amountPrimary: round2(v),
+        });
+    }
+    const list = [...byCat.values()];
+    for (const c of list) {
+        c.actual = round2(c.raw);
+        c.transactions.sort((a, b) => a.date.localeCompare(b.date));
+    }
+    list.sort((a, b) => b.actual - a.actual || a.category.localeCompare(b.category));
+    if (list.length)
+        list[0].actual = round2(list[0].actual + (total - round2(list.reduce((s, c) => s + c.actual, 0))));
+    return list.map(({ category, actual, transactions }) => ({ category, actual, transactions }));
+}
 function finalizeRow(row) {
     const out = {
         id: row.id,
@@ -184,6 +217,8 @@ function finalizeRow(row) {
         out.currency = [...row.currencies][0];
     out.plan = round2(row.plan);
     out.actual = round2(row.actual);
+    if (row.breakdown)
+        out.breakdown = buildBreakdown(row.breakdown, out.actual);
     return out;
 }
 function rowTotals(rows, n) {
@@ -941,6 +976,9 @@ function runCore(today, data, config, items, horizonMonths, mode) {
     // ── Current month: what no row counted ──
     const otherOutflows = newRow('other-outflows', 'Other outflows', n);
     const otherIncome = newRow('other-income', 'Other income', n);
+    otherOutflows.breakdown = [];
+    otherIncome.breakdown = [];
+    const accountName = (id) => (id !== null && data.accounts.find((a) => a.id === id)?.name) || null;
     for (const tx of curTx) {
         if (tx.type === 'withdrawal') {
             // Bills that got a row, variable spending and linked journals are already counted.
@@ -950,6 +988,7 @@ function runCore(today, data, config, items, horizonMonths, mode) {
             if (v === null)
                 continue;
             otherOutflows.actual += v;
+            otherOutflows.breakdown.push({ tx, v, accountId: tx.sourceId, accountName: accountName(tx.sourceId) });
             otherOutflows.currencies.add(tx.currency);
         }
         else if (tx.type === 'deposit') {
@@ -962,6 +1001,7 @@ function runCore(today, data, config, items, horizonMonths, mode) {
             if (v === null)
                 continue;
             otherIncome.actual += v;
+            otherIncome.breakdown.push({ tx, v, accountId: tx.destinationId, accountName: accountName(tx.destinationId) });
             otherIncome.currencies.add(tx.currency);
         }
     }

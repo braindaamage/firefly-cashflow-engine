@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.15.0
+
+Funcionalidad nueva (desglose de las filas sintéticas), así que sube la minor.
+
+- Nuevo `Row.breakdown?` en las filas `other-outflows` y `other-income` (en el resto no existe): las transacciones exactas que suman en el `actual` de la fila, agrupadas por categoría (`(sin categoría)` si no tienen). Cada categoría trae `category`, `actual` (suma de `amountPrimary`, redondeada) y `transactions` con `journalId`, `groupId`, `date`, `description`, `accountId`, `accountName`, `amount`, `currency` y `amountPrimary`.
+- Orden: categorías por `actual` descendente, transacciones por fecha ascendente. La cuenta es la de origen en las salidas y la de destino en los ingresos; el nombre sale de `data.accounts` (`null` si no se conoce).
+- La suma de los `actual` del desglose es igual al `actual` de la fila al céntimo: el residuo de redondeo se pone en la categoría mayor. Los totales y el balance no cambian.
+
 ## 0.14.2
 
 - Arreglo: las transferencias de reparto y «al fondo» se listan por día y no agrupadas por mes. Antes, un movimiento pequeño de hoy y el del día del sueldo salían como una sola fila con la fecha de hoy, lo que parecía un traspaso antes de que llegara el sueldo. Las coberturas siguen agrupadas por mes.

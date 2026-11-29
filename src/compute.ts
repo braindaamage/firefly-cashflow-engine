@@ -47,6 +47,7 @@ import type {
   RateUsed,
   ScheduleEntryLike,
   Row,
+  RowBreakdownCategory,
   Section,
   Warning,
 } from './schemas.js'
@@ -201,6 +202,13 @@ export function scheduleEntryFor<E extends ScheduleEntryLike>(schedule: readonly
   return schedule.find((e) => month >= e.from && (e.to === undefined || month <= e.to))
 }
 
+interface BreakdownEntry {
+  tx: HistoryTransaction
+  v: number
+  accountId: string | null
+  accountName: string | null
+}
+
 interface RowAcc {
   id: string
   label: string
@@ -211,6 +219,8 @@ interface RowAcc {
   plan: number
   /** Current month as it really happened up to today (primary currency). */
   actual: number
+  /** Transactions behind `actual` (only the synthetic "other" rows fill it). */
+  breakdown?: BreakdownEntry[]
 }
 
 function newRow(id: string, label: string, n: number, sortKey = ''): RowAcc {
@@ -244,6 +254,42 @@ function addToRow(
   if (opts.scheduleFrom && !c.scheduleFrom.includes(opts.scheduleFrom)) c.scheduleFrom.push(opts.scheduleFrom)
 }
 
+/** Group by category, sum per category (round2), and put any rounding residual on the largest one. */
+function buildBreakdown(
+  entries: BreakdownEntry[],
+  total: number,
+): RowBreakdownCategory[] {
+  const byCat = new Map<string, RowBreakdownCategory & { raw: number }>()
+  for (const { tx, v, accountId, accountName } of entries) {
+    const category = tx.category ?? UNCATEGORIZED
+    let c = byCat.get(category)
+    if (!c) {
+      c = { category, actual: 0, transactions: [], raw: 0 }
+      byCat.set(category, c)
+    }
+    c.raw += v
+    c.transactions.push({
+      journalId: tx.journalId,
+      groupId: tx.groupId,
+      date: tx.date,
+      description: tx.description,
+      accountId,
+      accountName,
+      amount: tx.amount,
+      currency: tx.currency,
+      amountPrimary: round2(v),
+    })
+  }
+  const list = [...byCat.values()]
+  for (const c of list) {
+    c.actual = round2(c.raw)
+    c.transactions.sort((a, b) => a.date.localeCompare(b.date))
+  }
+  list.sort((a, b) => b.actual - a.actual || a.category.localeCompare(b.category))
+  if (list.length) list[0]!.actual = round2(list[0]!.actual + (total - round2(list.reduce((s, c) => s + c.actual, 0))))
+  return list.map(({ category, actual, transactions }) => ({ category, actual, transactions }))
+}
+
 function finalizeRow(row: RowAcc): Row {
   const out: Row = {
     id: row.id,
@@ -264,6 +310,7 @@ function finalizeRow(row: RowAcc): Row {
   if (row.currencies.size === 1) out.currency = [...row.currencies][0]!
   out.plan = round2(row.plan)
   out.actual = round2(row.actual)
+  if (row.breakdown) out.breakdown = buildBreakdown(row.breakdown, out.actual)
   return out
 }
 
@@ -997,6 +1044,10 @@ function runCore(
   // ── Current month: what no row counted ──
   const otherOutflows = newRow('other-outflows', 'Other outflows', n)
   const otherIncome = newRow('other-income', 'Other income', n)
+  otherOutflows.breakdown = []
+  otherIncome.breakdown = []
+  const accountName = (id: string | null): string | null =>
+    (id !== null && data.accounts.find((a) => a.id === id)?.name) || null
   for (const tx of curTx) {
     if (tx.type === 'withdrawal') {
       // Bills that got a row, variable spending and linked journals are already counted.
@@ -1004,6 +1055,7 @@ function runCore(
       const v = txPrimary(tx)
       if (v === null) continue
       otherOutflows.actual += v
+      otherOutflows.breakdown!.push({ tx, v, accountId: tx.sourceId, accountName: accountName(tx.sourceId) })
       otherOutflows.currencies.add(tx.currency)
     } else if (tx.type === 'deposit') {
       // Same rule as incomeReference: deposits from debt accounts are not income.
@@ -1012,6 +1064,7 @@ function runCore(
       const v = txPrimary(tx)
       if (v === null) continue
       otherIncome.actual += v
+      otherIncome.breakdown!.push({ tx, v, accountId: tx.destinationId, accountName: accountName(tx.destinationId) })
       otherIncome.currencies.add(tx.currency)
     }
   }

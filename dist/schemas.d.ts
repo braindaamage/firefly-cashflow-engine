@@ -3885,6 +3885,27 @@ export interface Row {
     plan?: number;
     /** What really happened in Firefly in the current month up to today (primary currency). */
     actual?: number;
+    /** Only on `other-outflows` and `other-income`: the transactions behind `actual`, grouped by category (sum of `actual` = row `actual`). */
+    breakdown?: RowBreakdownCategory[];
+}
+export interface RowBreakdownTransaction {
+    journalId: string;
+    groupId: string;
+    date: string;
+    description: string;
+    /** Source account for outflows, destination account for income. */
+    accountId: string | null;
+    accountName: string | null;
+    amount: number;
+    currency: string;
+    /** Amount in the primary currency. */
+    amountPrimary: number;
+}
+export interface RowBreakdownCategory {
+    category: string;
+    /** Sum of `amountPrimary` of the category (primary currency). */
+    actual: number;
+    transactions: RowBreakdownTransaction[];
 }
 export interface Section {
     total: number[];
