@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.11.0
+
+Funcionalidad nueva (escenarios guardados), así que sube la minor.
+
+- Un escenario es un DIFF con nombre sobre su origen: `'base'` (el documento de ítems existente), otro escenario o vacío (`null`). La configuración es compartida. Almacenamiento en preferencias de Firefly: índice `costExplorer.scenarios` (`{ version, rev, updatedAt, scenarios: { id, name, basedOn, createdAt, updatedAt }[] }`, vacío con rev 0 si no existe) y un documento `costExplorer.scenario.<id>` por escenario (`{ version, rev, updatedAt, upserts, removedIds }`, ítems validados con `ItemSchema`, tope `MAX_ITEMS_BYTES`). Constantes `SCENARIOS_PREFERENCE`, `SCENARIO_PREFERENCE_PREFIX` y `scenarioPreference(id)`.
+- Nuevas funciones: `readScenarioIndex`, `createScenario` (`from`: `'base'` | id | `'empty'`; id derivado del nombre como slug único si no se da), `renameScenario`, `deleteScenario` (se niega si otro escenario tiene `basedOn` igual a ese id), `resolveScenarioItems` (aplica la cadena de orígenes, detecta ciclos; devuelve ítems, rev, `updatedAt` y cadena de origen), `applyScenarioItemsOperation` (aplica `applyItemsOperation` a los ítems resueltos y guarda solo el diff contra el origen; rev optimista sobre el documento del escenario; rechaza `markPaid`: se marca como pagado en Base y los escenarios lo ven) y `scenarioDiff` (`added` / `modified` / `removedIds`).
+- `loadProjectionData` admite `scenario?: string` (`'base'` por defecto): `itemsDoc` pasa a ser los ítems resueltos, con el rev del escenario. Sin cambios en el resto.
+- Nuevo `compareScenarios(base, others, config?)` (puro): por escenario, saldo de cierre, mínimo antes de ingreso, peor mínimo con su mes, meses en negativo, mes de pago de cada deuda, saldo final del fondo (`accounts.fundAccountId ?? surplusAccountId` de `config`; `null` si no hay) y diferencia final contra Base.
+- Reglas de resolución: si un `upsert` comparte id con un ítem del origen y este está `paid` o `partial`, se toman del origen `status`, `paidJournals` y `paidAmount` (el `markPaid` de Base se ve en los escenarios) y esos campos, junto con `createdAt` / `updatedAt`, no cuentan para calcular el diff. El documento del escenario guarda `modifiedIds` (upserts que reemplazaban un ítem del origen); un upsert modificado cuyo ítem ya no existe en el origen se descarta, no resucita (sin `modifiedIds`: modificado si el origen tiene el id, si no añadido). `scenarioDiff` informa solo de lo que se aplica.
+- El índice se escribe con rev optimista (relee y compara como `writeItems`) y `create` / `rename` / `delete` reintentan hasta 3 veces repitiendo sus comprobaciones. Al leer, el índice descarta entradas inválidas, con id reservado (`base`, `empty`) o repetidas. `deleteScenario` deja el documento del escenario vacío (rev+1).
+- `resolveScenarioItems` devuelve `rev` combinado (suma de los rev de Base, si es la raíz, y de cada escenario de la cadena; cambia si cambia cualquiera), `docRev` (el del propio documento, el que se pasa como `expectedRev`) y `updatedAt` más reciente de la cadena. `loadProjectionData({ scenario })` usa el `rev` combinado.
+- `compareScenarios`: `debtPayoff` por id de deuda con `{ label, payoffMonth }`, `diffVsBaseAtEnd` redondeado a céntimos, y error claro si los meses no coinciden con los de Base.
+
 ## 0.10.0
 
 Funcionalidad nueva (detalle de tarjeta por mes), así que sube la minor.

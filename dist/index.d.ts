@@ -10,3 +10,5 @@ export { applyItemsOperation, ItemNotFoundError, InvalidOperationError } from '.
 export type { ItemsOperation, ItemsOperationOptions, ItemsOperationResult } from './items-ops.js';
 export { exportItems } from './export.js';
 export type { ExportFormat } from './export.js';
+export { SCENARIOS_PREFERENCE, SCENARIO_PREFERENCE_PREFIX, scenarioPreference, readScenarioIndex, createScenario, renameScenario, deleteScenario, resolveScenarioItems, applyScenarioItemsOperation, scenarioDiff, compareScenarios, } from './scenarios.js';
+export type { ScenarioEntry, ScenarioIndex, ScenarioDoc, ResolvedScenarioItems, ScenarioDiff, ScenarioComparisonRow, CreateScenarioInput, } from './scenarios.js';

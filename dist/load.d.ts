@@ -34,6 +34,8 @@ export interface FireflyClient {
     post<T = unknown>(path: string, body: unknown): Promise<T>;
 }
 export declare function createFireflyClient(options: FireflyClientOptions): FireflyClient;
+export declare function getPreference(client: FireflyClient, name: string): Promise<unknown | null>;
+export declare function putPreference(client: FireflyClient, name: string, data: unknown): Promise<void>;
 export declare class InvalidDocumentError extends Error {
     constructor(message: string);
 }
@@ -123,6 +125,8 @@ export interface LoadOptions {
     today?: string;
     /** Configuration to use instead of the stored `costExplorer.cashflow` preference. */
     config?: CashflowConfig;
+    /** Saved scenario whose resolved items replace the base items document (default `'base'`). */
+    scenario?: string;
     /**
      * Scenario items (not stored). Only used to discover the currencies whose
      * exchange rate must be loaded; they are not added to the result.

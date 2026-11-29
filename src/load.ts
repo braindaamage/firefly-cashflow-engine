@@ -9,6 +9,7 @@ import {
   emptyItemsDoc,
   parseConfig,
 } from './schemas.js'
+import { resolveScenarioItems } from './scenarios.js'
 import type {
   AccountInput,
   BillInput,
@@ -128,7 +129,7 @@ interface PreferenceResponse {
   data?: { attributes?: { name?: string; data?: unknown } }
 }
 
-async function getPreference(client: FireflyClient, name: string): Promise<unknown | null> {
+export async function getPreference(client: FireflyClient, name: string): Promise<unknown | null> {
   try {
     const res = await client.get<PreferenceResponse>(`/preferences/${encodeURIComponent(name)}`)
     return res?.data?.attributes?.data ?? null
@@ -138,7 +139,7 @@ async function getPreference(client: FireflyClient, name: string): Promise<unkno
   }
 }
 
-async function putPreference(client: FireflyClient, name: string, data: unknown): Promise<void> {
+export async function putPreference(client: FireflyClient, name: string, data: unknown): Promise<void> {
   try {
     await client.put(`/preferences/${encodeURIComponent(name)}`, { data })
   } catch (err) {
@@ -392,6 +393,8 @@ export interface LoadOptions {
   today?: string
   /** Configuration to use instead of the stored `costExplorer.cashflow` preference. */
   config?: CashflowConfig
+  /** Saved scenario whose resolved items replace the base items document (default `'base'`). */
+  scenario?: string
   /**
    * Scenario items (not stored). Only used to discover the currencies whose
    * exchange rate must be loaded; they are not added to the result.
@@ -427,6 +430,12 @@ async function fetchLatestRate(
   return { factor: 1 / num(latest.attributes.rate)!, date: toDateOnly(latest.attributes.date) }
 }
 
+async function loadItemsDoc(client: FireflyClient, scenario: string | undefined): Promise<ItemsDoc> {
+  if (scenario === undefined || scenario === 'base') return readItems(client)
+  const r = await resolveScenarioItems(client, scenario)
+  return { version: 1, rev: r.rev, updatedAt: r.updatedAt, items: r.items }
+}
+
 /** Loads everything `computeProjection` needs from the Firefly III API. */
 export async function loadProjectionData(options: LoadOptions): Promise<ProjectionData> {
   const client = createFireflyClient(options)
@@ -436,7 +445,7 @@ export async function loadProjectionData(options: LoadOptions): Promise<Projecti
 
   const [config, itemsDoc, currencies, assets, liabilities, bills] = await Promise.all([
     options.config ? Promise.resolve(options.config) : readConfig(client),
-    readItems(client),
+    loadItemsDoc(client, options.scenario),
     client.getAll<CurrencyRaw>('/currencies'),
     client.getAll<AccountRaw>('/accounts?type=asset'),
     client.getAll<AccountRaw>('/accounts?type=liabilities'),

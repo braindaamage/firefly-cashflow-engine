@@ -1,5 +1,6 @@
 import { addMonthsToMonth, firstDayOfMonth, formatDate, lastDayOfMonth, monthOf, parseDate, toDateOnly } from './dates.js';
 import { CONFIG_PREFERENCE, CashflowConfigSchema, ITEMS_PREFERENCE, ItemsDocSchema, MAX_ITEMS_BYTES, PAGE_LIMIT, emptyItemsDoc, parseConfig, } from './schemas.js';
+import { resolveScenarioItems } from './scenarios.js';
 export class FireflyApiError extends Error {
     status;
     path;
@@ -59,7 +60,7 @@ export function createFireflyClient(options) {
         },
     };
 }
-async function getPreference(client, name) {
+export async function getPreference(client, name) {
     try {
         const res = await client.get(`/preferences/${encodeURIComponent(name)}`);
         return res?.data?.attributes?.data ?? null;
@@ -70,7 +71,7 @@ async function getPreference(client, name) {
         throw err;
     }
 }
-async function putPreference(client, name, data) {
+export async function putPreference(client, name, data) {
     try {
         await client.put(`/preferences/${encodeURIComponent(name)}`, { data });
     }
@@ -279,6 +280,12 @@ async function fetchLatestRate(client, primary, code) {
     const latest = valid.reduce((a, b) => (b.attributes.date > a.attributes.date ? b : a));
     return { factor: 1 / num(latest.attributes.rate), date: toDateOnly(latest.attributes.date) };
 }
+async function loadItemsDoc(client, scenario) {
+    if (scenario === undefined || scenario === 'base')
+        return readItems(client);
+    const r = await resolveScenarioItems(client, scenario);
+    return { version: 1, rev: r.rev, updatedAt: r.updatedAt, items: r.items };
+}
 /** Loads everything `computeProjection` needs from the Firefly III API. */
 export async function loadProjectionData(options) {
     const client = createFireflyClient(options);
@@ -287,7 +294,7 @@ export async function loadProjectionData(options) {
     const curMonth = monthOf(today);
     const [config, itemsDoc, currencies, assets, liabilities, bills] = await Promise.all([
         options.config ? Promise.resolve(options.config) : readConfig(client),
-        readItems(client),
+        loadItemsDoc(client, options.scenario),
         client.getAll('/currencies'),
         client.getAll('/accounts?type=asset'),
         client.getAll('/accounts?type=liabilities'),

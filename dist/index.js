@@ -5,3 +5,4 @@ export { computeProjection, scheduleEntryFor, seriesLabel, mergeScenario, billOc
 export { createFireflyClient, loadProjectionData, readItems, writeItems, readConfig, writeConfig, serializedSize, flattenTransactions, mapAccount, mapBill, FireflyApiError, RevConflictError, DocumentTooLargeError, InvalidDocumentError, } from './load.js';
 export { applyItemsOperation, ItemNotFoundError, InvalidOperationError } from './items-ops.js';
 export { exportItems } from './export.js';
+export { SCENARIOS_PREFERENCE, SCENARIO_PREFERENCE_PREFIX, scenarioPreference, readScenarioIndex, createScenario, renameScenario, deleteScenario, resolveScenarioItems, applyScenarioItemsOperation, scenarioDiff, compareScenarios, } from './scenarios.js';
