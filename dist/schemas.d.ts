@@ -3812,6 +3812,8 @@ export type WarningCode = 'overdue' | 'overdueIncome' | 'possiblyPaid' | 'negati
  | 'topUpNeeded'
 /** @deprecated Not emitted since 0.6.0: see `insufficientFunds`. */
  | 'overdraft' | 'cardDebtGrowing' | 'invalidAccountsConfig' | 'shortBeforeIncome'
+/** The CASH (non-card accounts, card debt not counted) goes below 0 before the month's main income (one per run of consecutive months). */
+ | 'shortCashBeforeIncome'
 /** Some account is still below 0 after every automatic transfer: not enough money overall (one per run of days). */
  | 'insufficientFunds'
 /** The stored `accounts` configuration has options removed in 0.6.0 (listed in the message). */
@@ -4009,6 +4011,16 @@ export interface MinBeforeIncome {
     date: (string | null)[];
     incomeDate: (string | null)[];
 }
+/**
+ * Lowest CASH of each month before its main income: the sum of the non-card rows ('asset' and
+ * 'unassigned'; card debt not counted), over exactly the same window as `MinBeforeIncome`.
+ * It has its own minimum, not necessarily on the date of the total's minimum.
+ */
+export interface CashBeforeIncome {
+    value: number[];
+    /** Day of the minimum; null when it is the opening balance. */
+    date: (string | null)[];
+}
 export interface ProjectionResult {
     months: string[];
     currency: CurrencyInfo;
@@ -4030,6 +4042,8 @@ export interface ProjectionResult {
     accountBalances: AccountBalances;
     /** Per month (aligned with `months`): lowest total balance before the month's main income. */
     minBeforeIncome: MinBeforeIncome;
+    /** Per month (aligned with `months`): lowest cash (non-card accounts) before the month's main income. */
+    cashBeforeIncome: CashBeforeIncome;
     warnings: Warning[];
     meta: {
         today: string;

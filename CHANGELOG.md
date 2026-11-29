@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.12.0
+
+Funcionalidad nueva (efectivo antes del ingreso), así que sube la minor.
+
+- El saldo total cuenta la deuda de tarjeta como gastada al instante, así que pagar con tarjeta o con débito da el mismo `minBeforeIncome`. Nuevo `ProjectionResult.cashBeforeIncome: { value, date }` (tipo exportado `CashBeforeIncome`), alineado con `months`: el mínimo del EFECTIVO (suma de las filas que no son tarjeta, tipos `asset` y `unassigned`) en exactamente la misma ventana que `minBeforeIncome` (saldo de apertura del mes y saldos de fin de día anteriores al ingreso principal; todo el mes si no hay ingreso). Tiene su propio mínimo, no el de la fecha del mínimo del total. Redondeo a céntimos; `date` es `null` cuando el mínimo es el saldo de apertura.
+- Nuevo aviso `shortCashBeforeIncome` cuando `value < 0`, agregado por racha de meses consecutivos negativos igual que `shortBeforeIncome` (`month` y `date` del primer mes y del peor mínimo, `amount` el peor). Mensaje: «Not enough cash in the accounts before the income of FECHA: short X EUR (minimum on FECHA); card debt not counted».
+- `compareScenarios`: cada fila gana `cashBeforeIncome: number[]`, `worstCash: { value, month }` y `negativeCashMonths: number`.
+- Sin cambios en el resto de cifras ni avisos.
+
 ## 0.11.0
 
 Funcionalidad nueva (escenarios guardados), así que sube la minor.

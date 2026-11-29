@@ -21,6 +21,7 @@ import type {
   CashflowConfig,
   HistoryTransaction,
   MinBeforeIncome,
+  CashBeforeIncome,
   ProjectedTransfer,
   Warning,
 } from './schemas.js'
@@ -71,6 +72,7 @@ export interface AccountBalancesInput {
 export interface AccountBalancesOutput {
   accountBalances: AccountBalances
   minBeforeIncome: MinBeforeIncome
+  cashBeforeIncome: CashBeforeIncome
   warnings: Warning[]
 }
 
@@ -596,6 +598,11 @@ export function computeAccountBalances(input: AccountBalancesInput): AccountBala
   const minTotal = new Array<number>(n).fill(0)
   const minTotalDate = new Array<string | null>(n).fill(null)
   minTotal[0] = totalNow()
+  // Same window for the CASH (non-card rows: 'asset' and 'unassigned'), with its own minimum and date.
+  const cashNow = (): number => all.reduce((sum, a) => (a.kind === 'card' ? sum : sum + a.bal), 0)
+  const minCash = new Array<number>(n).fill(0)
+  const minCashDate = new Array<string | null>(n).fill(null)
+  minCash[0] = cashNow()
   /** Records every account's balance as the one at the current minimum of month `i`. */
   const snapshot = (i: number): void => {
     for (const a of all) a.minSnap[i] = a.bal
@@ -708,7 +715,13 @@ export function computeAccountBalances(input: AccountBalancesInput): AccountBala
       minTotalDate[idx] = date
       snapshot(idx)
     }
+    const cash = cashNow()
+    if ((inc === null || date < inc) && cash < minCash[idx]!) {
+      minCash[idx] = cash
+      minCashDate[idx] = date
+    }
     if (date === lastDayOfMonth(month) && idx + 1 < n) {
+      minCash[idx + 1] = cash
       minTotal[idx + 1] = total
       snapshot(idx + 1)
     }
@@ -762,6 +775,35 @@ export function computeAccountBalances(input: AccountBalancesInput): AccountBala
       code: 'shortBeforeIncome',
       month: months[i]!,
       amount: minBeforeIncome.value[worst]!,
+      ...(worstDate ? { date: worstDate } : {}),
+      message,
+    })
+    i = j
+  }
+
+  const cashBeforeIncome: CashBeforeIncome = { value: minCash.map(round2), date: minCashDate }
+  for (let i = 0; i < n; i++) {
+    if (!(cashBeforeIncome.value[i]! < 0)) continue
+    let j = i
+    while (j + 1 < n && cashBeforeIncome.value[j + 1]! < 0) j++
+    const when = (k: number): string => (cashBeforeIncome.date[k] ? `on ${cashBeforeIncome.date[k]}` : 'at the start of the month')
+    const inc = minBeforeIncome.incomeDate[i]
+    let worst = i
+    let worstRest = -1
+    for (let k = i; k <= j; k++) {
+      if (cashBeforeIncome.value[k]! < cashBeforeIncome.value[worst]!) worst = k
+      if (k > i && (worstRest < 0 || cashBeforeIncome.value[k]! < cashBeforeIncome.value[worstRest]!)) worstRest = k
+    }
+    let message = `Not enough cash in the accounts ${inc ? `before the income of ${inc}` : `in ${months[i]} (no income that month)`}: short ${fmt(-cashBeforeIncome.value[i]!)} ${primary} (minimum ${when(i)})`
+    if (j > i) {
+      message += ` (also in ${j - i} following month${j - i === 1 ? '' : 's'}, worst ${fmt(-cashBeforeIncome.value[worstRest]!)} ${primary} ${when(worstRest)})`
+    }
+    message += '; card debt not counted'
+    const worstDate = cashBeforeIncome.date[worst]
+    warnings.push({
+      code: 'shortCashBeforeIncome',
+      month: months[i]!,
+      amount: cashBeforeIncome.value[worst]!,
       ...(worstDate ? { date: worstDate } : {}),
       message,
     })
@@ -871,5 +913,5 @@ export function computeAccountBalances(input: AccountBalancesInput): AccountBala
   )
   const outTransfers: ProjectedTransfer[] = transfers.map(({ raw, ...t }) => ({ ...t, amountPrimary: round2(raw) }))
 
-  return { accountBalances: { rows, transfers: outTransfers, check, checkMinBeforeIncome, assignments }, minBeforeIncome, warnings }
+  return { accountBalances: { rows, transfers: outTransfers, check, checkMinBeforeIncome, assignments }, minBeforeIncome, cashBeforeIncome, warnings }
 }

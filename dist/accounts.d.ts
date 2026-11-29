@@ -1,4 +1,4 @@
-import type { AccountBalances, AccountInput, CashflowConfig, HistoryTransaction, MinBeforeIncome, Warning } from './schemas.js';
+import type { AccountBalances, AccountInput, CashflowConfig, HistoryTransaction, MinBeforeIncome, CashBeforeIncome, Warning } from './schemas.js';
 /** Id of the bucket that collects flows without a usable account. */
 export declare const UNASSIGNED_ACCOUNT = "unassigned";
 /**
@@ -74,6 +74,7 @@ export interface AccountBalancesInput {
 export interface AccountBalancesOutput {
     accountBalances: AccountBalances;
     minBeforeIncome: MinBeforeIncome;
+    cashBeforeIncome: CashBeforeIncome;
     warnings: Warning[];
 }
 export declare function computeAccountBalances(input: AccountBalancesInput): AccountBalancesOutput;

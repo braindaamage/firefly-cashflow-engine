@@ -211,6 +211,7 @@ describe('compareScenarios', () => {
       months: ['2026-12', '2027-01', '2027-02'],
       balance,
       minBeforeIncome: { value: mins, date: [], incomeDate: [] },
+      cashBeforeIncome: { value: mins, date: [] },
       debts: debts.map(([label, payoffMonth]) => ({ id: 'd1', label, payoffMonth })),
       accountBalances: { rows: [{ id: '10', endOfMonthPrimary: fund }] },
     } as unknown as ProjectionResult

@@ -385,6 +385,12 @@ export function compareScenarios(base, others, config) {
             if (i === 0 || v < mins[worst])
                 worst = i;
         });
+        const cash = result.cashBeforeIncome.value;
+        let worstC = 0;
+        cash.forEach((v, i) => {
+            if (i === 0 || v < cash[worstC])
+                worstC = i;
+        });
         const fund = fundId === null ? undefined : result.accountBalances.rows.find((r) => r.id === fundId);
         return {
             id,
@@ -393,6 +399,9 @@ export function compareScenarios(base, others, config) {
             minBeforeIncome: mins,
             worstMin: { value: mins[worst] ?? 0, month: months[worst] ?? '' },
             negativeMonths: mins.filter((v) => v < 0).length,
+            cashBeforeIncome: cash,
+            worstCash: { value: cash[worstC] ?? 0, month: months[worstC] ?? '' },
+            negativeCashMonths: cash.filter((v) => v < 0).length,
             debtPayoff: Object.fromEntries(result.debts.map((d) => [d.id, { label: d.label, payoffMonth: d.payoffMonth }])),
             fundBalanceAtEnd: fund ? last(fund.endOfMonthPrimary) : null,
             diffVsBaseAtEnd: round2(last(result.balance) - baseEnd),

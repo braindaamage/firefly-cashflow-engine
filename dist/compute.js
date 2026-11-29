@@ -1228,6 +1228,7 @@ function runCore(today, data, config, items, horizonMonths, mode) {
         categoryStats: rawStats.map((s) => ({ ...s, mean: round2(s.mean), median: round2(s.median) })),
         accountBalances: byAccount.accountBalances,
         minBeforeIncome: byAccount.minBeforeIncome,
+        cashBeforeIncome: byAccount.cashBeforeIncome,
         warnings,
         historyMonthsUsed,
         historyRange,
@@ -1298,6 +1299,7 @@ export function computeProjection(input) {
         currentMonth: core.currentMonth,
         accountBalances: core.accountBalances,
         minBeforeIncome: core.minBeforeIncome,
+        cashBeforeIncome: core.cashBeforeIncome,
         warnings,
         meta: {
             today,

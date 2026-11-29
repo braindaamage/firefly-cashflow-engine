@@ -540,6 +540,11 @@ export function computeAccountBalances(input) {
     const minTotal = new Array(n).fill(0);
     const minTotalDate = new Array(n).fill(null);
     minTotal[0] = totalNow();
+    // Same window for the CASH (non-card rows: 'asset' and 'unassigned'), with its own minimum and date.
+    const cashNow = () => all.reduce((sum, a) => (a.kind === 'card' ? sum : sum + a.bal), 0);
+    const minCash = new Array(n).fill(0);
+    const minCashDate = new Array(n).fill(null);
+    minCash[0] = cashNow();
     /** Records every account's balance as the one at the current minimum of month `i`. */
     const snapshot = (i) => {
         for (const a of all)
@@ -668,7 +673,13 @@ export function computeAccountBalances(input) {
             minTotalDate[idx] = date;
             snapshot(idx);
         }
+        const cash = cashNow();
+        if ((inc === null || date < inc) && cash < minCash[idx]) {
+            minCash[idx] = cash;
+            minCashDate[idx] = date;
+        }
         if (date === lastDayOfMonth(month) && idx + 1 < n) {
+            minCash[idx + 1] = cash;
             minTotal[idx + 1] = total;
             snapshot(idx + 1);
         }
@@ -726,6 +737,38 @@ export function computeAccountBalances(input) {
             code: 'shortBeforeIncome',
             month: months[i],
             amount: minBeforeIncome.value[worst],
+            ...(worstDate ? { date: worstDate } : {}),
+            message,
+        });
+        i = j;
+    }
+    const cashBeforeIncome = { value: minCash.map(round2), date: minCashDate };
+    for (let i = 0; i < n; i++) {
+        if (!(cashBeforeIncome.value[i] < 0))
+            continue;
+        let j = i;
+        while (j + 1 < n && cashBeforeIncome.value[j + 1] < 0)
+            j++;
+        const when = (k) => (cashBeforeIncome.date[k] ? `on ${cashBeforeIncome.date[k]}` : 'at the start of the month');
+        const inc = minBeforeIncome.incomeDate[i];
+        let worst = i;
+        let worstRest = -1;
+        for (let k = i; k <= j; k++) {
+            if (cashBeforeIncome.value[k] < cashBeforeIncome.value[worst])
+                worst = k;
+            if (k > i && (worstRest < 0 || cashBeforeIncome.value[k] < cashBeforeIncome.value[worstRest]))
+                worstRest = k;
+        }
+        let message = `Not enough cash in the accounts ${inc ? `before the income of ${inc}` : `in ${months[i]} (no income that month)`}: short ${fmt(-cashBeforeIncome.value[i])} ${primary} (minimum ${when(i)})`;
+        if (j > i) {
+            message += ` (also in ${j - i} following month${j - i === 1 ? '' : 's'}, worst ${fmt(-cashBeforeIncome.value[worstRest])} ${primary} ${when(worstRest)})`;
+        }
+        message += '; card debt not counted';
+        const worstDate = cashBeforeIncome.date[worst];
+        warnings.push({
+            code: 'shortCashBeforeIncome',
+            month: months[i],
+            amount: cashBeforeIncome.value[worst],
             ...(worstDate ? { date: worstDate } : {}),
             message,
         });
@@ -833,5 +876,5 @@ export function computeAccountBalances(input) {
         SOURCE_ORDER[a.source] - SOURCE_ORDER[b.source] ||
         a.accountId.localeCompare(b.accountId));
     const outTransfers = transfers.map(({ raw, ...t }) => ({ ...t, amountPrimary: round2(raw) }));
-    return { accountBalances: { rows, transfers: outTransfers, check, checkMinBeforeIncome, assignments }, minBeforeIncome, warnings };
+    return { accountBalances: { rows, transfers: outTransfers, check, checkMinBeforeIncome, assignments }, minBeforeIncome, cashBeforeIncome, warnings };
 }

@@ -107,6 +107,13 @@ export interface ScenarioComparisonRow {
         month: string;
     };
     negativeMonths: number;
+    /** Lowest cash (non-card accounts) before each month's income. */
+    cashBeforeIncome: number[];
+    worstCash: {
+        value: number;
+        month: string;
+    };
+    negativeCashMonths: number;
     /** By debt id. */
     debtPayoff: Record<string, {
         label: string;
