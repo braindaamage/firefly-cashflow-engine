@@ -1,6 +1,9 @@
 # Changelog
 
-## 0.1.10
+## 0.2.0
+
+Mismo código que la etiqueta v0.1.10, republicado con la versión correcta: añade funcionalidad, así que sube la minor. De aquí en adelante, funcionalidad nueva sube la minor y los arreglos el patch. Las 0.1.6–0.1.9 también añadieron funcionalidad; se dejan como están.
+
 
 - Saldo por cuenta (fase 2). Reserva de la cuenta de ingresos: una recarga solo puede tomar `max(0, saldo de la cuenta de ingresos − reserva)`, donde la reserva es lo que esa cuenta aún pagará por sí misma (suscripciones, pagos, gasto variable y pagos de tarjeta asignados a ella) con fecha posterior al día de la recarga hasta fin de ese mes. Así la cuenta de ingresos no queda en negativo por las recargas. Los pagos de tarjeta futuros se estiman: `paymentOverride` del mes, o `fixedAmount`, o el extracto ya conocido (o la deuda actual si el corte aún no ha llegado).
 - `accounts.nonSpendingAccountIds` (por defecto `[]`): la inferencia nunca elige esas cuentas (categorías: la mejor entre las demás; suscripciones: el cargo vinculado más reciente cuya cuenta no sea de esa lista; si no queda ninguna, `defaultAccountId`). Un id que no sea un activo del libro da `invalidAccountsConfig` (se mantiene en el conjunto).
