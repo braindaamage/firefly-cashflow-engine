@@ -1,0 +1,58 @@
+import type { AccountBalances, AccountInput, CashflowConfig, HistoryTransaction, Warning } from './schemas.js';
+/** Id of the bucket that collects flows without a usable account. */
+export declare const UNASSIGNED_ACCOUNT = "unassigned";
+/**
+ * A projected flow as counted in a cell of `values` (primary currency, positive).
+ * `date` is already moved to `today` when the item is overdue.
+ */
+export type FlowEvent = {
+    kind: 'income';
+    idx: number;
+    date: string;
+    amount: number;
+    accountId?: string | undefined;
+} | {
+    kind: 'bill';
+    idx: number;
+    date: string;
+    amount: number;
+    billId: string;
+} | {
+    kind: 'variable';
+    idx: number;
+    amount: number;
+    category: string;
+} | {
+    kind: 'payment';
+    idx: number;
+    date: string;
+    amount: number;
+    accountId?: string | undefined;
+};
+export interface AccountBalancesInput {
+    today: string;
+    months: string[];
+    /** Primary currency code. */
+    primary: string;
+    accounts: AccountInput[];
+    transactions: HistoryTransaction[];
+    config: CashflowConfig;
+    flows: FlowEvent[];
+    /** Unrounded net per month (what the flows must add up to). */
+    net: number[];
+    /** Unrounded balance per month. */
+    balance: number[];
+    /** Current balance of an account in the primary currency (same formula as `startingBalance`). */
+    accountPrimary: (a: AccountInput) => number;
+    /** A history transaction in the primary currency, or null without rate. */
+    txPrimary: (tx: HistoryTransaction) => number | null;
+    /** Factor to the primary currency, or null without rate. */
+    factorOf: (currency: string) => number | null;
+    /** True for the withdrawals that feed the variable-spending history. */
+    isHistoryVariable: (tx: HistoryTransaction) => boolean;
+}
+export interface AccountBalancesOutput {
+    accountBalances: AccountBalances;
+    warnings: Warning[];
+}
+export declare function computeAccountBalances(input: AccountBalancesInput): AccountBalancesOutput;

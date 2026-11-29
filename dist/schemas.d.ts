@@ -31,7 +31,10 @@ export declare const DEFAULT_CONFIG: {
     }[];
     fxOverrides: Record<string, number>;
     rangeMode: "min" | "mid" | "max";
+    accounts: AccountsConfig;
 };
+/** A fresh copy of the default `accounts` configuration. */
+export declare function defaultAccountsConfig(): AccountsConfig;
 /** Returns a fresh copy of the default configuration. */
 export declare function defaultConfig(): CashflowConfig;
 /** An empty items document (what `readItems` returns when the preference does not exist). */
@@ -202,10 +205,10 @@ export declare const PaymentItemSchema: z.ZodObject<{
     createdAt: z.ZodOptional<z.ZodString>;
     updatedAt: z.ZodOptional<z.ZodString>;
 }, "strip", z.ZodTypeAny, {
-    status: "estimated" | "fixed" | "partial" | "paid";
+    status: "fixed" | "estimated" | "partial" | "paid";
+    amount: number;
     date: string;
     kind: "payment";
-    amount: number;
     currency: string;
     description: string;
     id: string;
@@ -233,10 +236,10 @@ export declare const PaymentItemSchema: z.ZodObject<{
     createdAt?: string | undefined;
     updatedAt?: string | undefined;
 }, {
-    status: "estimated" | "fixed" | "partial" | "paid";
+    status: "fixed" | "estimated" | "partial" | "paid";
+    amount: number;
     date: string;
     kind: "payment";
-    amount: number;
     currency: string;
     description: string;
     id: string;
@@ -303,10 +306,10 @@ export declare const IncomeItemSchema: z.ZodObject<{
     createdAt: z.ZodOptional<z.ZodString>;
     updatedAt: z.ZodOptional<z.ZodString>;
 }, "strip", z.ZodTypeAny, {
-    status: "estimated" | "fixed" | "paid";
+    status: "fixed" | "estimated" | "paid";
+    amount: number;
     date: string;
     kind: "income";
-    amount: number;
     currency: string;
     description: string;
     id: string;
@@ -326,10 +329,10 @@ export declare const IncomeItemSchema: z.ZodObject<{
         to?: string | undefined;
     }[] | undefined;
 }, {
-    status: "estimated" | "fixed" | "paid";
+    status: "fixed" | "estimated" | "paid";
+    amount: number;
     date: string;
     kind: "income";
-    amount: number;
     currency: string;
     description: string;
     id: string;
@@ -377,9 +380,9 @@ export declare const CategoryOverrideItemSchema: z.ZodObject<{
     createdAt: z.ZodOptional<z.ZodString>;
     updatedAt: z.ZodOptional<z.ZodString>;
 }, "strip", z.ZodTypeAny, {
-    status: "estimated" | "fixed";
-    kind: "categoryOverride";
+    status: "fixed" | "estimated";
     amount: number;
+    kind: "categoryOverride";
     currency: string;
     category: string;
     id: string;
@@ -395,9 +398,9 @@ export declare const CategoryOverrideItemSchema: z.ZodObject<{
         to?: string | undefined;
     }[] | undefined;
 }, {
-    status: "estimated" | "fixed";
-    kind: "categoryOverride";
+    status: "fixed" | "estimated";
     amount: number;
+    kind: "categoryOverride";
     currency: string;
     category: string;
     id: string;
@@ -483,10 +486,10 @@ export declare const BillAdjustmentItemSchema: z.ZodObject<{
     createdAt: z.ZodOptional<z.ZodString>;
     updatedAt: z.ZodOptional<z.ZodString>;
 }, "strip", z.ZodTypeAny, {
-    status: "estimated" | "fixed";
+    status: "fixed" | "estimated";
+    amount: number;
     billId: string;
     kind: "billAdjustment";
-    amount: number;
     id: string;
     from: string;
     currency?: string | undefined;
@@ -511,10 +514,10 @@ export declare const BillAdjustmentItemSchema: z.ZodObject<{
     extendsBill?: boolean | undefined;
     provisional?: boolean | undefined;
 }, {
-    status: "estimated" | "fixed";
+    status: "fixed" | "estimated";
+    amount: number;
     billId: string;
     kind: "billAdjustment";
-    amount: number;
     id: string;
     from: string;
     currency?: string | undefined;
@@ -609,10 +612,10 @@ export declare const ItemSchema: z.ZodEffects<z.ZodDiscriminatedUnion<"kind", [z
     createdAt: z.ZodOptional<z.ZodString>;
     updatedAt: z.ZodOptional<z.ZodString>;
 }, "strip", z.ZodTypeAny, {
-    status: "estimated" | "fixed" | "partial" | "paid";
+    status: "fixed" | "estimated" | "partial" | "paid";
+    amount: number;
     date: string;
     kind: "payment";
-    amount: number;
     currency: string;
     description: string;
     id: string;
@@ -640,10 +643,10 @@ export declare const ItemSchema: z.ZodEffects<z.ZodDiscriminatedUnion<"kind", [z
     createdAt?: string | undefined;
     updatedAt?: string | undefined;
 }, {
-    status: "estimated" | "fixed" | "partial" | "paid";
+    status: "fixed" | "estimated" | "partial" | "paid";
+    amount: number;
     date: string;
     kind: "payment";
-    amount: number;
     currency: string;
     description: string;
     id: string;
@@ -708,10 +711,10 @@ export declare const ItemSchema: z.ZodEffects<z.ZodDiscriminatedUnion<"kind", [z
     createdAt: z.ZodOptional<z.ZodString>;
     updatedAt: z.ZodOptional<z.ZodString>;
 }, "strip", z.ZodTypeAny, {
-    status: "estimated" | "fixed" | "paid";
+    status: "fixed" | "estimated" | "paid";
+    amount: number;
     date: string;
     kind: "income";
-    amount: number;
     currency: string;
     description: string;
     id: string;
@@ -731,10 +734,10 @@ export declare const ItemSchema: z.ZodEffects<z.ZodDiscriminatedUnion<"kind", [z
         to?: string | undefined;
     }[] | undefined;
 }, {
-    status: "estimated" | "fixed" | "paid";
+    status: "fixed" | "estimated" | "paid";
+    amount: number;
     date: string;
     kind: "income";
-    amount: number;
     currency: string;
     description: string;
     id: string;
@@ -780,9 +783,9 @@ export declare const ItemSchema: z.ZodEffects<z.ZodDiscriminatedUnion<"kind", [z
     createdAt: z.ZodOptional<z.ZodString>;
     updatedAt: z.ZodOptional<z.ZodString>;
 }, "strip", z.ZodTypeAny, {
-    status: "estimated" | "fixed";
-    kind: "categoryOverride";
+    status: "fixed" | "estimated";
     amount: number;
+    kind: "categoryOverride";
     currency: string;
     category: string;
     id: string;
@@ -798,9 +801,9 @@ export declare const ItemSchema: z.ZodEffects<z.ZodDiscriminatedUnion<"kind", [z
         to?: string | undefined;
     }[] | undefined;
 }, {
-    status: "estimated" | "fixed";
-    kind: "categoryOverride";
+    status: "fixed" | "estimated";
     amount: number;
+    kind: "categoryOverride";
     currency: string;
     category: string;
     id: string;
@@ -884,10 +887,10 @@ export declare const ItemSchema: z.ZodEffects<z.ZodDiscriminatedUnion<"kind", [z
     createdAt: z.ZodOptional<z.ZodString>;
     updatedAt: z.ZodOptional<z.ZodString>;
 }, "strip", z.ZodTypeAny, {
-    status: "estimated" | "fixed";
+    status: "fixed" | "estimated";
+    amount: number;
     billId: string;
     kind: "billAdjustment";
-    amount: number;
     id: string;
     from: string;
     currency?: string | undefined;
@@ -912,10 +915,10 @@ export declare const ItemSchema: z.ZodEffects<z.ZodDiscriminatedUnion<"kind", [z
     extendsBill?: boolean | undefined;
     provisional?: boolean | undefined;
 }, {
-    status: "estimated" | "fixed";
+    status: "fixed" | "estimated";
+    amount: number;
     billId: string;
     kind: "billAdjustment";
-    amount: number;
     id: string;
     from: string;
     currency?: string | undefined;
@@ -940,10 +943,10 @@ export declare const ItemSchema: z.ZodEffects<z.ZodDiscriminatedUnion<"kind", [z
     extendsBill?: boolean | undefined;
     provisional?: boolean | undefined;
 }>]>, {
-    status: "estimated" | "fixed" | "partial" | "paid";
+    status: "fixed" | "estimated" | "partial" | "paid";
+    amount: number;
     date: string;
     kind: "payment";
-    amount: number;
     currency: string;
     description: string;
     id: string;
@@ -971,10 +974,10 @@ export declare const ItemSchema: z.ZodEffects<z.ZodDiscriminatedUnion<"kind", [z
     createdAt?: string | undefined;
     updatedAt?: string | undefined;
 } | {
-    status: "estimated" | "fixed" | "paid";
+    status: "fixed" | "estimated" | "paid";
+    amount: number;
     date: string;
     kind: "income";
-    amount: number;
     currency: string;
     description: string;
     id: string;
@@ -994,9 +997,9 @@ export declare const ItemSchema: z.ZodEffects<z.ZodDiscriminatedUnion<"kind", [z
         to?: string | undefined;
     }[] | undefined;
 } | {
-    status: "estimated" | "fixed";
-    kind: "categoryOverride";
+    status: "fixed" | "estimated";
     amount: number;
+    kind: "categoryOverride";
     currency: string;
     category: string;
     id: string;
@@ -1012,10 +1015,10 @@ export declare const ItemSchema: z.ZodEffects<z.ZodDiscriminatedUnion<"kind", [z
         to?: string | undefined;
     }[] | undefined;
 } | {
-    status: "estimated" | "fixed";
+    status: "fixed" | "estimated";
+    amount: number;
     billId: string;
     kind: "billAdjustment";
-    amount: number;
     id: string;
     from: string;
     currency?: string | undefined;
@@ -1040,10 +1043,10 @@ export declare const ItemSchema: z.ZodEffects<z.ZodDiscriminatedUnion<"kind", [z
     extendsBill?: boolean | undefined;
     provisional?: boolean | undefined;
 }, {
-    status: "estimated" | "fixed" | "partial" | "paid";
+    status: "fixed" | "estimated" | "partial" | "paid";
+    amount: number;
     date: string;
     kind: "payment";
-    amount: number;
     currency: string;
     description: string;
     id: string;
@@ -1071,10 +1074,10 @@ export declare const ItemSchema: z.ZodEffects<z.ZodDiscriminatedUnion<"kind", [z
     createdAt?: string | undefined;
     updatedAt?: string | undefined;
 } | {
-    status: "estimated" | "fixed" | "paid";
+    status: "fixed" | "estimated" | "paid";
+    amount: number;
     date: string;
     kind: "income";
-    amount: number;
     currency: string;
     description: string;
     id: string;
@@ -1094,9 +1097,9 @@ export declare const ItemSchema: z.ZodEffects<z.ZodDiscriminatedUnion<"kind", [z
         to?: string | undefined;
     }[] | undefined;
 } | {
-    status: "estimated" | "fixed";
-    kind: "categoryOverride";
+    status: "fixed" | "estimated";
     amount: number;
+    kind: "categoryOverride";
     currency: string;
     category: string;
     id: string;
@@ -1112,10 +1115,10 @@ export declare const ItemSchema: z.ZodEffects<z.ZodDiscriminatedUnion<"kind", [z
         to?: string | undefined;
     }[] | undefined;
 } | {
-    status: "estimated" | "fixed";
+    status: "fixed" | "estimated";
+    amount: number;
     billId: string;
     kind: "billAdjustment";
-    amount: number;
     id: string;
     from: string;
     currency?: string | undefined;
@@ -1215,10 +1218,10 @@ export declare const ItemsDocSchema: z.ZodEffects<z.ZodObject<{
         createdAt: z.ZodOptional<z.ZodString>;
         updatedAt: z.ZodOptional<z.ZodString>;
     }, "strip", z.ZodTypeAny, {
-        status: "estimated" | "fixed" | "partial" | "paid";
+        status: "fixed" | "estimated" | "partial" | "paid";
+        amount: number;
         date: string;
         kind: "payment";
-        amount: number;
         currency: string;
         description: string;
         id: string;
@@ -1246,10 +1249,10 @@ export declare const ItemsDocSchema: z.ZodEffects<z.ZodObject<{
         createdAt?: string | undefined;
         updatedAt?: string | undefined;
     }, {
-        status: "estimated" | "fixed" | "partial" | "paid";
+        status: "fixed" | "estimated" | "partial" | "paid";
+        amount: number;
         date: string;
         kind: "payment";
-        amount: number;
         currency: string;
         description: string;
         id: string;
@@ -1314,10 +1317,10 @@ export declare const ItemsDocSchema: z.ZodEffects<z.ZodObject<{
         createdAt: z.ZodOptional<z.ZodString>;
         updatedAt: z.ZodOptional<z.ZodString>;
     }, "strip", z.ZodTypeAny, {
-        status: "estimated" | "fixed" | "paid";
+        status: "fixed" | "estimated" | "paid";
+        amount: number;
         date: string;
         kind: "income";
-        amount: number;
         currency: string;
         description: string;
         id: string;
@@ -1337,10 +1340,10 @@ export declare const ItemsDocSchema: z.ZodEffects<z.ZodObject<{
             to?: string | undefined;
         }[] | undefined;
     }, {
-        status: "estimated" | "fixed" | "paid";
+        status: "fixed" | "estimated" | "paid";
+        amount: number;
         date: string;
         kind: "income";
-        amount: number;
         currency: string;
         description: string;
         id: string;
@@ -1386,9 +1389,9 @@ export declare const ItemsDocSchema: z.ZodEffects<z.ZodObject<{
         createdAt: z.ZodOptional<z.ZodString>;
         updatedAt: z.ZodOptional<z.ZodString>;
     }, "strip", z.ZodTypeAny, {
-        status: "estimated" | "fixed";
-        kind: "categoryOverride";
+        status: "fixed" | "estimated";
         amount: number;
+        kind: "categoryOverride";
         currency: string;
         category: string;
         id: string;
@@ -1404,9 +1407,9 @@ export declare const ItemsDocSchema: z.ZodEffects<z.ZodObject<{
             to?: string | undefined;
         }[] | undefined;
     }, {
-        status: "estimated" | "fixed";
-        kind: "categoryOverride";
+        status: "fixed" | "estimated";
         amount: number;
+        kind: "categoryOverride";
         currency: string;
         category: string;
         id: string;
@@ -1490,10 +1493,10 @@ export declare const ItemsDocSchema: z.ZodEffects<z.ZodObject<{
         createdAt: z.ZodOptional<z.ZodString>;
         updatedAt: z.ZodOptional<z.ZodString>;
     }, "strip", z.ZodTypeAny, {
-        status: "estimated" | "fixed";
+        status: "fixed" | "estimated";
+        amount: number;
         billId: string;
         kind: "billAdjustment";
-        amount: number;
         id: string;
         from: string;
         currency?: string | undefined;
@@ -1518,10 +1521,10 @@ export declare const ItemsDocSchema: z.ZodEffects<z.ZodObject<{
         extendsBill?: boolean | undefined;
         provisional?: boolean | undefined;
     }, {
-        status: "estimated" | "fixed";
+        status: "fixed" | "estimated";
+        amount: number;
         billId: string;
         kind: "billAdjustment";
-        amount: number;
         id: string;
         from: string;
         currency?: string | undefined;
@@ -1546,10 +1549,10 @@ export declare const ItemsDocSchema: z.ZodEffects<z.ZodObject<{
         extendsBill?: boolean | undefined;
         provisional?: boolean | undefined;
     }>]>, {
-        status: "estimated" | "fixed" | "partial" | "paid";
+        status: "fixed" | "estimated" | "partial" | "paid";
+        amount: number;
         date: string;
         kind: "payment";
-        amount: number;
         currency: string;
         description: string;
         id: string;
@@ -1577,10 +1580,10 @@ export declare const ItemsDocSchema: z.ZodEffects<z.ZodObject<{
         createdAt?: string | undefined;
         updatedAt?: string | undefined;
     } | {
-        status: "estimated" | "fixed" | "paid";
+        status: "fixed" | "estimated" | "paid";
+        amount: number;
         date: string;
         kind: "income";
-        amount: number;
         currency: string;
         description: string;
         id: string;
@@ -1600,9 +1603,9 @@ export declare const ItemsDocSchema: z.ZodEffects<z.ZodObject<{
             to?: string | undefined;
         }[] | undefined;
     } | {
-        status: "estimated" | "fixed";
-        kind: "categoryOverride";
+        status: "fixed" | "estimated";
         amount: number;
+        kind: "categoryOverride";
         currency: string;
         category: string;
         id: string;
@@ -1618,10 +1621,10 @@ export declare const ItemsDocSchema: z.ZodEffects<z.ZodObject<{
             to?: string | undefined;
         }[] | undefined;
     } | {
-        status: "estimated" | "fixed";
+        status: "fixed" | "estimated";
+        amount: number;
         billId: string;
         kind: "billAdjustment";
-        amount: number;
         id: string;
         from: string;
         currency?: string | undefined;
@@ -1646,10 +1649,10 @@ export declare const ItemsDocSchema: z.ZodEffects<z.ZodObject<{
         extendsBill?: boolean | undefined;
         provisional?: boolean | undefined;
     }, {
-        status: "estimated" | "fixed" | "partial" | "paid";
+        status: "fixed" | "estimated" | "partial" | "paid";
+        amount: number;
         date: string;
         kind: "payment";
-        amount: number;
         currency: string;
         description: string;
         id: string;
@@ -1677,10 +1680,10 @@ export declare const ItemsDocSchema: z.ZodEffects<z.ZodObject<{
         createdAt?: string | undefined;
         updatedAt?: string | undefined;
     } | {
-        status: "estimated" | "fixed" | "paid";
+        status: "fixed" | "estimated" | "paid";
+        amount: number;
         date: string;
         kind: "income";
-        amount: number;
         currency: string;
         description: string;
         id: string;
@@ -1700,9 +1703,9 @@ export declare const ItemsDocSchema: z.ZodEffects<z.ZodObject<{
             to?: string | undefined;
         }[] | undefined;
     } | {
-        status: "estimated" | "fixed";
-        kind: "categoryOverride";
+        status: "fixed" | "estimated";
         amount: number;
+        kind: "categoryOverride";
         currency: string;
         category: string;
         id: string;
@@ -1718,10 +1721,10 @@ export declare const ItemsDocSchema: z.ZodEffects<z.ZodObject<{
             to?: string | undefined;
         }[] | undefined;
     } | {
-        status: "estimated" | "fixed";
+        status: "fixed" | "estimated";
+        amount: number;
         billId: string;
         kind: "billAdjustment";
-        amount: number;
         id: string;
         from: string;
         currency?: string | undefined;
@@ -1751,10 +1754,10 @@ export declare const ItemsDocSchema: z.ZodEffects<z.ZodObject<{
     updatedAt: string;
     rev: number;
     items: ({
-        status: "estimated" | "fixed" | "partial" | "paid";
+        status: "fixed" | "estimated" | "partial" | "paid";
+        amount: number;
         date: string;
         kind: "payment";
-        amount: number;
         currency: string;
         description: string;
         id: string;
@@ -1782,10 +1785,10 @@ export declare const ItemsDocSchema: z.ZodEffects<z.ZodObject<{
         createdAt?: string | undefined;
         updatedAt?: string | undefined;
     } | {
-        status: "estimated" | "fixed" | "paid";
+        status: "fixed" | "estimated" | "paid";
+        amount: number;
         date: string;
         kind: "income";
-        amount: number;
         currency: string;
         description: string;
         id: string;
@@ -1805,9 +1808,9 @@ export declare const ItemsDocSchema: z.ZodEffects<z.ZodObject<{
             to?: string | undefined;
         }[] | undefined;
     } | {
-        status: "estimated" | "fixed";
-        kind: "categoryOverride";
+        status: "fixed" | "estimated";
         amount: number;
+        kind: "categoryOverride";
         currency: string;
         category: string;
         id: string;
@@ -1823,10 +1826,10 @@ export declare const ItemsDocSchema: z.ZodEffects<z.ZodObject<{
             to?: string | undefined;
         }[] | undefined;
     } | {
-        status: "estimated" | "fixed";
+        status: "fixed" | "estimated";
+        amount: number;
         billId: string;
         kind: "billAdjustment";
-        amount: number;
         id: string;
         from: string;
         currency?: string | undefined;
@@ -1855,10 +1858,10 @@ export declare const ItemsDocSchema: z.ZodEffects<z.ZodObject<{
     version: 1;
     rev: number;
     items: ({
-        status: "estimated" | "fixed" | "partial" | "paid";
+        status: "fixed" | "estimated" | "partial" | "paid";
+        amount: number;
         date: string;
         kind: "payment";
-        amount: number;
         currency: string;
         description: string;
         id: string;
@@ -1886,10 +1889,10 @@ export declare const ItemsDocSchema: z.ZodEffects<z.ZodObject<{
         createdAt?: string | undefined;
         updatedAt?: string | undefined;
     } | {
-        status: "estimated" | "fixed" | "paid";
+        status: "fixed" | "estimated" | "paid";
+        amount: number;
         date: string;
         kind: "income";
-        amount: number;
         currency: string;
         description: string;
         id: string;
@@ -1909,9 +1912,9 @@ export declare const ItemsDocSchema: z.ZodEffects<z.ZodObject<{
             to?: string | undefined;
         }[] | undefined;
     } | {
-        status: "estimated" | "fixed";
-        kind: "categoryOverride";
+        status: "fixed" | "estimated";
         amount: number;
+        kind: "categoryOverride";
         currency: string;
         category: string;
         id: string;
@@ -1927,10 +1930,10 @@ export declare const ItemsDocSchema: z.ZodEffects<z.ZodObject<{
             to?: string | undefined;
         }[] | undefined;
     } | {
-        status: "estimated" | "fixed";
+        status: "fixed" | "estimated";
+        amount: number;
         billId: string;
         kind: "billAdjustment";
-        amount: number;
         id: string;
         from: string;
         currency?: string | undefined;
@@ -1961,10 +1964,10 @@ export declare const ItemsDocSchema: z.ZodEffects<z.ZodObject<{
     updatedAt: string;
     rev: number;
     items: ({
-        status: "estimated" | "fixed" | "partial" | "paid";
+        status: "fixed" | "estimated" | "partial" | "paid";
+        amount: number;
         date: string;
         kind: "payment";
-        amount: number;
         currency: string;
         description: string;
         id: string;
@@ -1992,10 +1995,10 @@ export declare const ItemsDocSchema: z.ZodEffects<z.ZodObject<{
         createdAt?: string | undefined;
         updatedAt?: string | undefined;
     } | {
-        status: "estimated" | "fixed" | "paid";
+        status: "fixed" | "estimated" | "paid";
+        amount: number;
         date: string;
         kind: "income";
-        amount: number;
         currency: string;
         description: string;
         id: string;
@@ -2015,9 +2018,9 @@ export declare const ItemsDocSchema: z.ZodEffects<z.ZodObject<{
             to?: string | undefined;
         }[] | undefined;
     } | {
-        status: "estimated" | "fixed";
-        kind: "categoryOverride";
+        status: "fixed" | "estimated";
         amount: number;
+        kind: "categoryOverride";
         currency: string;
         category: string;
         id: string;
@@ -2033,10 +2036,10 @@ export declare const ItemsDocSchema: z.ZodEffects<z.ZodObject<{
             to?: string | undefined;
         }[] | undefined;
     } | {
-        status: "estimated" | "fixed";
+        status: "fixed" | "estimated";
+        amount: number;
         billId: string;
         kind: "billAdjustment";
-        amount: number;
         id: string;
         from: string;
         currency?: string | undefined;
@@ -2065,10 +2068,10 @@ export declare const ItemsDocSchema: z.ZodEffects<z.ZodObject<{
     version: 1;
     rev: number;
     items: ({
-        status: "estimated" | "fixed" | "partial" | "paid";
+        status: "fixed" | "estimated" | "partial" | "paid";
+        amount: number;
         date: string;
         kind: "payment";
-        amount: number;
         currency: string;
         description: string;
         id: string;
@@ -2096,10 +2099,10 @@ export declare const ItemsDocSchema: z.ZodEffects<z.ZodObject<{
         createdAt?: string | undefined;
         updatedAt?: string | undefined;
     } | {
-        status: "estimated" | "fixed" | "paid";
+        status: "fixed" | "estimated" | "paid";
+        amount: number;
         date: string;
         kind: "income";
-        amount: number;
         currency: string;
         description: string;
         id: string;
@@ -2119,9 +2122,9 @@ export declare const ItemsDocSchema: z.ZodEffects<z.ZodObject<{
             to?: string | undefined;
         }[] | undefined;
     } | {
-        status: "estimated" | "fixed";
-        kind: "categoryOverride";
+        status: "fixed" | "estimated";
         amount: number;
+        kind: "categoryOverride";
         currency: string;
         category: string;
         id: string;
@@ -2137,10 +2140,10 @@ export declare const ItemsDocSchema: z.ZodEffects<z.ZodObject<{
             to?: string | undefined;
         }[] | undefined;
     } | {
-        status: "estimated" | "fixed";
+        status: "fixed" | "estimated";
+        amount: number;
         billId: string;
         kind: "billAdjustment";
-        amount: number;
         id: string;
         from: string;
         currency?: string | undefined;
@@ -2184,6 +2187,171 @@ export declare const DebtLinkSchema: z.ZodObject<{
     billId: string;
 }>;
 export type DebtLink = z.infer<typeof DebtLinkSchema>;
+/** Credit card modelled by the per-account breakdown. */
+export declare const CardConfigSchema: z.ZodEffects<z.ZodObject<{
+    accountId: z.ZodString;
+    cutDay: z.ZodNumber;
+    payDay: z.ZodNumber;
+    fromAccountId: z.ZodString;
+    rule: z.ZodEnum<["statement", "fixed"]>;
+    fixedAmount: z.ZodOptional<z.ZodNumber>;
+    paymentOverrides: z.ZodOptional<z.ZodArray<z.ZodObject<{
+        month: z.ZodEffects<z.ZodString, string, string>;
+        amount: z.ZodNumber;
+    }, "strict", z.ZodTypeAny, {
+        month: string;
+        amount: number;
+    }, {
+        month: string;
+        amount: number;
+    }>, "many">>;
+}, "strict", z.ZodTypeAny, {
+    accountId: string;
+    cutDay: number;
+    payDay: number;
+    fromAccountId: string;
+    rule: "statement" | "fixed";
+    fixedAmount?: number | undefined;
+    paymentOverrides?: {
+        month: string;
+        amount: number;
+    }[] | undefined;
+}, {
+    accountId: string;
+    cutDay: number;
+    payDay: number;
+    fromAccountId: string;
+    rule: "statement" | "fixed";
+    fixedAmount?: number | undefined;
+    paymentOverrides?: {
+        month: string;
+        amount: number;
+    }[] | undefined;
+}>, {
+    accountId: string;
+    cutDay: number;
+    payDay: number;
+    fromAccountId: string;
+    rule: "statement" | "fixed";
+    fixedAmount?: number | undefined;
+    paymentOverrides?: {
+        month: string;
+        amount: number;
+    }[] | undefined;
+}, {
+    accountId: string;
+    cutDay: number;
+    payDay: number;
+    fromAccountId: string;
+    rule: "statement" | "fixed";
+    fixedAmount?: number | undefined;
+    paymentOverrides?: {
+        month: string;
+        amount: number;
+    }[] | undefined;
+}>;
+export type CardConfig = z.infer<typeof CardConfigSchema>;
+/** Per-account breakdown settings (balance by account, cards and automatic top-ups). */
+export declare const AccountsConfigSchema: z.ZodObject<{
+    incomeAccountId: z.ZodOptional<z.ZodString>;
+    operatingAccountIds: z.ZodArray<z.ZodString, "many">;
+    defaultAccountId: z.ZodOptional<z.ZodString>;
+    cards: z.ZodArray<z.ZodEffects<z.ZodObject<{
+        accountId: z.ZodString;
+        cutDay: z.ZodNumber;
+        payDay: z.ZodNumber;
+        fromAccountId: z.ZodString;
+        rule: z.ZodEnum<["statement", "fixed"]>;
+        fixedAmount: z.ZodOptional<z.ZodNumber>;
+        paymentOverrides: z.ZodOptional<z.ZodArray<z.ZodObject<{
+            month: z.ZodEffects<z.ZodString, string, string>;
+            amount: z.ZodNumber;
+        }, "strict", z.ZodTypeAny, {
+            month: string;
+            amount: number;
+        }, {
+            month: string;
+            amount: number;
+        }>, "many">>;
+    }, "strict", z.ZodTypeAny, {
+        accountId: string;
+        cutDay: number;
+        payDay: number;
+        fromAccountId: string;
+        rule: "statement" | "fixed";
+        fixedAmount?: number | undefined;
+        paymentOverrides?: {
+            month: string;
+            amount: number;
+        }[] | undefined;
+    }, {
+        accountId: string;
+        cutDay: number;
+        payDay: number;
+        fromAccountId: string;
+        rule: "statement" | "fixed";
+        fixedAmount?: number | undefined;
+        paymentOverrides?: {
+            month: string;
+            amount: number;
+        }[] | undefined;
+    }>, {
+        accountId: string;
+        cutDay: number;
+        payDay: number;
+        fromAccountId: string;
+        rule: "statement" | "fixed";
+        fixedAmount?: number | undefined;
+        paymentOverrides?: {
+            month: string;
+            amount: number;
+        }[] | undefined;
+    }, {
+        accountId: string;
+        cutDay: number;
+        payDay: number;
+        fromAccountId: string;
+        rule: "statement" | "fixed";
+        fixedAmount?: number | undefined;
+        paymentOverrides?: {
+            month: string;
+            amount: number;
+        }[] | undefined;
+    }>, "many">;
+}, "strict", z.ZodTypeAny, {
+    operatingAccountIds: string[];
+    cards: {
+        accountId: string;
+        cutDay: number;
+        payDay: number;
+        fromAccountId: string;
+        rule: "statement" | "fixed";
+        fixedAmount?: number | undefined;
+        paymentOverrides?: {
+            month: string;
+            amount: number;
+        }[] | undefined;
+    }[];
+    incomeAccountId?: string | undefined;
+    defaultAccountId?: string | undefined;
+}, {
+    operatingAccountIds: string[];
+    cards: {
+        accountId: string;
+        cutDay: number;
+        payDay: number;
+        fromAccountId: string;
+        rule: "statement" | "fixed";
+        fixedAmount?: number | undefined;
+        paymentOverrides?: {
+            month: string;
+            amount: number;
+        }[] | undefined;
+    }[];
+    incomeAccountId?: string | undefined;
+    defaultAccountId?: string | undefined;
+}>;
+export type AccountsConfig = z.infer<typeof AccountsConfigSchema>;
 /** Strict configuration schema (used when writing). */
 export declare const CashflowConfigSchema: z.ZodObject<{
     version: z.ZodLiteral<1>;
@@ -2204,6 +2372,105 @@ export declare const CashflowConfigSchema: z.ZodObject<{
     }>, "many">;
     fxOverrides: z.ZodRecord<z.ZodString, z.ZodNumber>;
     rangeMode: z.ZodEnum<["min", "mid", "max"]>;
+    accounts: z.ZodDefault<z.ZodObject<{
+        incomeAccountId: z.ZodOptional<z.ZodString>;
+        operatingAccountIds: z.ZodArray<z.ZodString, "many">;
+        defaultAccountId: z.ZodOptional<z.ZodString>;
+        cards: z.ZodArray<z.ZodEffects<z.ZodObject<{
+            accountId: z.ZodString;
+            cutDay: z.ZodNumber;
+            payDay: z.ZodNumber;
+            fromAccountId: z.ZodString;
+            rule: z.ZodEnum<["statement", "fixed"]>;
+            fixedAmount: z.ZodOptional<z.ZodNumber>;
+            paymentOverrides: z.ZodOptional<z.ZodArray<z.ZodObject<{
+                month: z.ZodEffects<z.ZodString, string, string>;
+                amount: z.ZodNumber;
+            }, "strict", z.ZodTypeAny, {
+                month: string;
+                amount: number;
+            }, {
+                month: string;
+                amount: number;
+            }>, "many">>;
+        }, "strict", z.ZodTypeAny, {
+            accountId: string;
+            cutDay: number;
+            payDay: number;
+            fromAccountId: string;
+            rule: "statement" | "fixed";
+            fixedAmount?: number | undefined;
+            paymentOverrides?: {
+                month: string;
+                amount: number;
+            }[] | undefined;
+        }, {
+            accountId: string;
+            cutDay: number;
+            payDay: number;
+            fromAccountId: string;
+            rule: "statement" | "fixed";
+            fixedAmount?: number | undefined;
+            paymentOverrides?: {
+                month: string;
+                amount: number;
+            }[] | undefined;
+        }>, {
+            accountId: string;
+            cutDay: number;
+            payDay: number;
+            fromAccountId: string;
+            rule: "statement" | "fixed";
+            fixedAmount?: number | undefined;
+            paymentOverrides?: {
+                month: string;
+                amount: number;
+            }[] | undefined;
+        }, {
+            accountId: string;
+            cutDay: number;
+            payDay: number;
+            fromAccountId: string;
+            rule: "statement" | "fixed";
+            fixedAmount?: number | undefined;
+            paymentOverrides?: {
+                month: string;
+                amount: number;
+            }[] | undefined;
+        }>, "many">;
+    }, "strict", z.ZodTypeAny, {
+        operatingAccountIds: string[];
+        cards: {
+            accountId: string;
+            cutDay: number;
+            payDay: number;
+            fromAccountId: string;
+            rule: "statement" | "fixed";
+            fixedAmount?: number | undefined;
+            paymentOverrides?: {
+                month: string;
+                amount: number;
+            }[] | undefined;
+        }[];
+        incomeAccountId?: string | undefined;
+        defaultAccountId?: string | undefined;
+    }, {
+        operatingAccountIds: string[];
+        cards: {
+            accountId: string;
+            cutDay: number;
+            payDay: number;
+            fromAccountId: string;
+            rule: "statement" | "fixed";
+            fixedAmount?: number | undefined;
+            paymentOverrides?: {
+                month: string;
+                amount: number;
+            }[] | undefined;
+        }[];
+        incomeAccountId?: string | undefined;
+        defaultAccountId?: string | undefined;
+    }>>;
 }, "strip", z.ZodTypeAny, {
     version: 1;
     horizonMonths: number;
@@ -2217,6 +2484,23 @@ export declare const CashflowConfigSchema: z.ZodObject<{
     }[];
     fxOverrides: Record<string, number>;
     rangeMode: "mid" | "min" | "max";
+    accounts: {
+        operatingAccountIds: string[];
+        cards: {
+            accountId: string;
+            cutDay: number;
+            payDay: number;
+            fromAccountId: string;
+            rule: "statement" | "fixed";
+            fixedAmount?: number | undefined;
+            paymentOverrides?: {
+                month: string;
+                amount: number;
+            }[] | undefined;
+        }[];
+        incomeAccountId?: string | undefined;
+        defaultAccountId?: string | undefined;
+    };
 }, {
     version: 1;
     horizonMonths: number;
@@ -2230,6 +2514,23 @@ export declare const CashflowConfigSchema: z.ZodObject<{
     }[];
     fxOverrides: Record<string, number>;
     rangeMode: "mid" | "min" | "max";
+    accounts?: {
+        operatingAccountIds: string[];
+        cards: {
+            accountId: string;
+            cutDay: number;
+            payDay: number;
+            fromAccountId: string;
+            rule: "statement" | "fixed";
+            fixedAmount?: number | undefined;
+            paymentOverrides?: {
+                month: string;
+                amount: number;
+            }[] | undefined;
+        }[];
+        incomeAccountId?: string | undefined;
+        defaultAccountId?: string | undefined;
+    } | undefined;
 }>;
 export type CashflowConfig = z.infer<typeof CashflowConfigSchema>;
 /**
@@ -2255,6 +2556,65 @@ export declare const CashflowConfigReadSchema: z.ZodCatch<z.ZodObject<{
     }>, "many">>;
     fxOverrides: z.ZodCatch<z.ZodRecord<z.ZodString, z.ZodNumber>>;
     rangeMode: z.ZodCatch<z.ZodEnum<["min", "mid", "max"]>>;
+    accounts: z.ZodCatch<z.ZodEffects<z.ZodObject<{
+        incomeAccountId: z.ZodCatch<z.ZodOptional<z.ZodString>>;
+        operatingAccountIds: z.ZodCatch<z.ZodArray<z.ZodString, "many">>;
+        defaultAccountId: z.ZodCatch<z.ZodOptional<z.ZodString>>;
+        cards: z.ZodEffects<z.ZodCatch<z.ZodArray<z.ZodUnknown, "many">>, {
+            accountId: string;
+            cutDay: number;
+            payDay: number;
+            fromAccountId: string;
+            rule: "statement" | "fixed";
+            fixedAmount?: number | undefined;
+            paymentOverrides?: {
+                month: string;
+                amount: number;
+            }[] | undefined;
+        }[], unknown>;
+    }, "strip", z.ZodTypeAny, {
+        operatingAccountIds: string[];
+        cards: {
+            accountId: string;
+            cutDay: number;
+            payDay: number;
+            fromAccountId: string;
+            rule: "statement" | "fixed";
+            fixedAmount?: number | undefined;
+            paymentOverrides?: {
+                month: string;
+                amount: number;
+            }[] | undefined;
+        }[];
+        incomeAccountId?: string | undefined;
+        defaultAccountId?: string | undefined;
+    }, {
+        incomeAccountId?: unknown;
+        operatingAccountIds?: unknown;
+        defaultAccountId?: unknown;
+        cards?: unknown;
+    }>, {
+        operatingAccountIds: string[];
+        cards: {
+            accountId: string;
+            cutDay: number;
+            payDay: number;
+            fromAccountId: string;
+            rule: "statement" | "fixed";
+            fixedAmount?: number | undefined;
+            paymentOverrides?: {
+                month: string;
+                amount: number;
+            }[] | undefined;
+        }[];
+        incomeAccountId?: string | undefined;
+        defaultAccountId?: string | undefined;
+    }, {
+        incomeAccountId?: unknown;
+        operatingAccountIds?: unknown;
+        defaultAccountId?: unknown;
+        cards?: unknown;
+    }>>;
 }, "strip", z.ZodTypeAny, {
     version: 1;
     horizonMonths: number;
@@ -2268,6 +2628,23 @@ export declare const CashflowConfigReadSchema: z.ZodCatch<z.ZodObject<{
     }[];
     fxOverrides: Record<string, number>;
     rangeMode: "mid" | "min" | "max";
+    accounts: {
+        operatingAccountIds: string[];
+        cards: {
+            accountId: string;
+            cutDay: number;
+            payDay: number;
+            fromAccountId: string;
+            rule: "statement" | "fixed";
+            fixedAmount?: number | undefined;
+            paymentOverrides?: {
+                month: string;
+                amount: number;
+            }[] | undefined;
+        }[];
+        incomeAccountId?: string | undefined;
+        defaultAccountId?: string | undefined;
+    };
 }, {
     version?: unknown;
     horizonMonths?: unknown;
@@ -2278,6 +2655,7 @@ export declare const CashflowConfigReadSchema: z.ZodCatch<z.ZodObject<{
     debtLinks?: unknown;
     fxOverrides?: unknown;
     rangeMode?: unknown;
+    accounts?: unknown;
 }>>;
 /** Parses a stored configuration tolerantly (never throws). */
 export declare function parseConfig(raw: unknown): CashflowConfig;
@@ -2353,7 +2731,7 @@ export interface ProjectionData {
         to: string;
     };
 }
-export type WarningCode = 'overdue' | 'overdueIncome' | 'possiblyPaid' | 'negativeBalance' | 'negativeBalanceAtMax' | 'noIncome' | 'noHistory' | 'missingRate' | 'unknownBill' | 'unknownAccount' | 'invalidBill' | 'staleRate' | 'overdueBill';
+export type WarningCode = 'overdue' | 'overdueIncome' | 'possiblyPaid' | 'negativeBalance' | 'negativeBalanceAtMax' | 'noIncome' | 'noHistory' | 'missingRate' | 'unknownBill' | 'unknownAccount' | 'invalidBill' | 'staleRate' | 'overdueBill' | 'topUpNeeded' | 'overdraft' | 'cardDebtGrowing' | 'invalidAccountsConfig';
 export interface Warning {
     code: WarningCode;
     month?: string;
@@ -2362,8 +2740,16 @@ export interface Warning {
     journalId?: string;
     /** missingRate / staleRate: affected currency. */
     currency?: string;
-    /** negativeBalance / negativeBalanceAtMax: balance at the end of `month`. */
+    /**
+     * negativeBalance / negativeBalanceAtMax: balance at the end of `month`.
+     * topUpNeeded: total transferred in the month; overdraft: minimum balance; cardDebtGrowing: debt after the payment
+     * (all in the primary currency).
+     */
     amount?: number;
+    /** topUpNeeded / overdraft / cardDebtGrowing / invalidAccountsConfig: account concerned. */
+    accountId?: string;
+    /** topUpNeeded / overdraft: first day of the month it happens; cardDebtGrowing: payment date. */
+    date?: string;
     message: string;
 }
 export interface Cell {
@@ -2433,6 +2819,42 @@ export interface AccountNeed {
     amount: number;
     earliestDate: string;
 }
+/** Balance of one asset account (or of the unassigned bucket) along the horizon. */
+export interface AccountBalanceRow {
+    /** Firefly account id, or `unassigned` for flows whose account is unknown. */
+    id: string;
+    name: string;
+    /** Original currency of the account (the primary currency for `unassigned`). */
+    currency: string;
+    kind: 'asset' | 'card' | 'unassigned';
+    /** Current balance in the account currency (= startPrimary / factor). */
+    start: number;
+    /** Current balance in the primary currency (same formula as `startingBalance`). */
+    startPrimary: number;
+    /** Balance at the end of each month of `months`, in the account currency. */
+    endOfMonth: number[];
+    /** Balance at the end of each month of `months`, in the primary currency. */
+    endOfMonthPrimary: number[];
+    /** Lowest end-of-day balance in the horizon (primary currency), never above `startPrimary`. */
+    minPrimary: number;
+    /** Day of `minPrimary`, or null when the balance never drops below the starting one. */
+    minDate: string | null;
+}
+/** Internal transfer projected by the breakdown (does not change the total balance). */
+export interface ProjectedTransfer {
+    date: string;
+    fromId: string;
+    toId: string;
+    amountPrimary: number;
+    reason: 'cardPayment' | 'autoTopUp';
+}
+/** Projected balance broken down by asset account. */
+export interface AccountBalances {
+    rows: AccountBalanceRow[];
+    transfers: ProjectedTransfer[];
+    /** Per month: sum of the rows' `endOfMonthPrimary` minus `balance` (0 when consistent). */
+    check: number[];
+}
 export interface ProjectionResult {
     months: string[];
     currency: CurrencyInfo;
@@ -2450,6 +2872,8 @@ export interface ProjectionResult {
     categoryStats: CategoryStat[];
     /** Current month: plan (whole month) and actual (up to today); index 0 of `values` is what is still pending. */
     currentMonth: CurrentMonth;
+    /** Projected balance by asset account at each month end, card payments, automatic top-ups. */
+    accountBalances: AccountBalances;
     warnings: Warning[];
     meta: {
         today: string;

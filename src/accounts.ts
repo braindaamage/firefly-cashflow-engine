@@ -1,0 +1,468 @@
+/**
+ * Balance by account: breaks the projected total balance down per asset
+ * account with a daily ledger in the primary currency (card statements and
+ * payments, automatic top-ups of the operating accounts and overdrafts).
+ *
+ * It only redistributes what the projection already counts: every flow comes
+ * from a cell of `values` (index 0 = what is still pending this month) and the
+ * internal transfers move money between ledger accounts, so the sum of all rows
+ * equals `balance` month by month.
+ */
+import { addDays, addMonthsToMonth, dayDiff, firstDayOfMonth, lastDayOfMonth, monthOf } from './dates.js'
+import { defaultAccountsConfig, UNCATEGORIZED } from './schemas.js'
+import type {
+  AccountBalanceRow,
+  AccountBalances,
+  AccountInput,
+  CardConfig,
+  CashflowConfig,
+  HistoryTransaction,
+  ProjectedTransfer,
+  Warning,
+} from './schemas.js'
+
+/** Id of the bucket that collects flows without a usable account. */
+export const UNASSIGNED_ACCOUNT = 'unassigned'
+
+/** Balances below −EPS count as negative; amounts at or below EPS are not transferred. */
+const EPS = 0.005
+
+/**
+ * A projected flow as counted in a cell of `values` (primary currency, positive).
+ * `date` is already moved to `today` when the item is overdue.
+ */
+export type FlowEvent =
+  | { kind: 'income'; idx: number; date: string; amount: number; accountId?: string | undefined }
+  | { kind: 'bill'; idx: number; date: string; amount: number; billId: string }
+  | { kind: 'variable'; idx: number; amount: number; category: string }
+  | { kind: 'payment'; idx: number; date: string; amount: number; accountId?: string | undefined }
+
+export interface AccountBalancesInput {
+  today: string
+  months: string[]
+  /** Primary currency code. */
+  primary: string
+  accounts: AccountInput[]
+  transactions: HistoryTransaction[]
+  config: CashflowConfig
+  flows: FlowEvent[]
+  /** Unrounded net per month (what the flows must add up to). */
+  net: number[]
+  /** Unrounded balance per month. */
+  balance: number[]
+  /** Current balance of an account in the primary currency (same formula as `startingBalance`). */
+  accountPrimary: (a: AccountInput) => number
+  /** A history transaction in the primary currency, or null without rate. */
+  txPrimary: (tx: HistoryTransaction) => number | null
+  /** Factor to the primary currency, or null without rate. */
+  factorOf: (currency: string) => number | null
+  /** True for the withdrawals that feed the variable-spending history. */
+  isHistoryVariable: (tx: HistoryTransaction) => boolean
+}
+
+export interface AccountBalancesOutput {
+  accountBalances: AccountBalances
+  warnings: Warning[]
+}
+
+// Same rounding as compute.ts (kept local to avoid a circular import).
+function round2(x: number): number {
+  const r = (Math.sign(x) * Math.round(Math.abs(x) * 100 + 1e-7)) / 100
+  return r === 0 ? 0 : r
+}
+
+const fmt = (x: number): string => round2(x).toFixed(2)
+
+/** `day` of `month`, clamped to the length of the month. */
+function dayOf(month: string, day: number): string {
+  const last = lastDayOfMonth(month)
+  const d = Math.min(day, Number(last.slice(8, 10)))
+  return `${month}-${String(d).padStart(2, '0')}`
+}
+
+/** First pay day strictly after the cut date. */
+function payDateAfter(cut: string, payDay: number): string {
+  const same = dayOf(monthOf(cut), payDay)
+  return same > cut ? same : dayOf(addMonthsToMonth(monthOf(cut), 1), payDay)
+}
+
+interface LedgerAccount {
+  id: string
+  name: string
+  currency: string
+  kind: AccountBalanceRow['kind']
+  /** Display factor: original = primary / factor. */
+  factor: number
+  startPrimary: number
+  bal: number
+  eom: number[]
+  min: number
+  minDate: string | null
+}
+
+interface CardState {
+  cfg: CardConfig
+  acc: LedgerAccount
+  from: string
+  /** Debt after the previous payment (cardDebtGrowing). */
+  lastDebt: number
+  growingMonths: Set<string>
+}
+
+interface DayEntry {
+  phase: 'income' | 'out'
+  acc: string
+  /** Signed amount in primary currency. */
+  delta: number
+}
+
+export function computeAccountBalances(input: AccountBalancesInput): AccountBalancesOutput {
+  const { today, months, primary, config } = input
+  const n = months.length
+  const horizonEnd = lastDayOfMonth(months[n - 1]!)
+  const accCfg = config.accounts ?? defaultAccountsConfig()
+  const warnings: Warning[] = []
+  const configIssue = (message: string, accountId?: string): void => {
+    warnings.push({ code: 'invalidAccountsConfig', ...(accountId ? { accountId } : {}), message })
+  }
+
+  // ── Ledger accounts: same set as startingBalance ──
+  const excluded = new Set(config.excludedAccountIds)
+  const ledger = new Map<string, LedgerAccount>()
+  const configuredCards = new Set(accCfg.cards.map((c) => c.accountId))
+  for (const a of input.accounts) {
+    if (a.type !== 'asset' || !a.active || excluded.has(a.id)) continue
+    const startPrimary = input.accountPrimary(a)
+    let factor: number | null
+    if (a.currency === primary) factor = 1
+    else if (a.currentBalance !== 0 && startPrimary !== 0) factor = startPrimary / a.currentBalance
+    else factor = input.factorOf(a.currency)
+    ledger.set(a.id, {
+      id: a.id,
+      name: a.name,
+      // Without any rate the row is shown in the primary currency.
+      currency: factor === null ? primary : a.currency,
+      kind: configuredCards.has(a.id) || a.role === 'ccAsset' ? 'card' : 'asset',
+      factor: factor ?? 1,
+      startPrimary,
+      bal: startPrimary,
+      eom: new Array<number>(n).fill(0),
+      min: startPrimary,
+      minDate: null,
+    })
+  }
+  const unassigned: LedgerAccount = {
+    id: UNASSIGNED_ACCOUNT,
+    name: 'Unassigned',
+    currency: primary,
+    kind: 'unassigned',
+    factor: 1,
+    startPrimary: 0,
+    bal: 0,
+    eom: new Array<number>(n).fill(0),
+    min: 0,
+    minDate: null,
+  }
+  const accOf = (id: string): LedgerAccount => ledger.get(id) ?? unassigned
+  /** First given candidate; unknown, excluded, inactive or liability accounts → unassigned. */
+  const resolve = (...candidates: (string | null | undefined)[]): string => {
+    const id = candidates.find((c) => c !== undefined && c !== null && c !== '')
+    return id && ledger.has(id) ? id : UNASSIGNED_ACCOUNT
+  }
+
+  // ── Accounts configuration ──
+  const defaultId = accCfg.defaultAccountId
+  if (defaultId && !ledger.has(defaultId)) {
+    configIssue(`accounts.defaultAccountId ${defaultId} is not an active asset account included in the balance: flows without account go to unassigned`, defaultId)
+  }
+  let incomeId: string | null = accCfg.incomeAccountId ?? null
+  if (incomeId && (!ledger.has(incomeId) || ledger.get(incomeId)!.kind === 'card')) {
+    configIssue(`accounts.incomeAccountId ${incomeId} is not an active, non-card asset account included in the balance: no automatic top-ups`, incomeId)
+    incomeId = null
+  }
+  const operating: string[] = []
+  for (const id of accCfg.operatingAccountIds) {
+    const acc = ledger.get(id)
+    if (!acc || acc.kind === 'card') {
+      configIssue(`Operating account ${id} is not an active, non-card asset account included in the balance: ignored`, id)
+    } else if (id !== incomeId && !operating.includes(id)) {
+      operating.push(id)
+    }
+  }
+  const cards: CardState[] = []
+  for (const cfg of accCfg.cards) {
+    const acc = ledger.get(cfg.accountId)
+    if (!acc) {
+      configIssue(`Card ${cfg.accountId} is not an active asset account included in the balance: ignored`, cfg.accountId)
+      continue
+    }
+    if (cards.some((c) => c.acc.id === acc.id)) {
+      configIssue(`Card ${acc.name} is configured twice: only the first entry is used`, acc.id)
+      continue
+    }
+    let from = cfg.fromAccountId
+    if (!ledger.has(from) || from === acc.id || configuredCards.has(from)) {
+      configIssue(`Card ${acc.name}: paying account ${from} is not an active, non-card asset account included in the balance: payments taken from unassigned`, acc.id)
+      from = UNASSIGNED_ACCOUNT
+    }
+    cards.push({ cfg, acc, from, lastDebt: Math.max(0, -acc.startPrimary), growingMonths: new Set() })
+  }
+
+  // ── Account inference from history ──
+  const billAccount = new Map<string, HistoryTransaction>()
+  const catSpend = new Map<string, Map<string, number>>()
+  for (const tx of input.transactions) {
+    if (tx.type !== 'withdrawal') continue
+    if (tx.billId && tx.sourceId) {
+      const prev = billAccount.get(tx.billId)
+      if (!prev || tx.date >= prev.date) billAccount.set(tx.billId, tx)
+    }
+    if (tx.sourceId && input.isHistoryVariable(tx)) {
+      const v = input.txPrimary(tx)
+      if (v === null) continue
+      const cat = tx.category ?? UNCATEGORIZED
+      const bySource = catSpend.get(cat) ?? new Map<string, number>()
+      bySource.set(tx.sourceId, (bySource.get(tx.sourceId) ?? 0) + v)
+      catSpend.set(cat, bySource)
+    }
+  }
+  const categoryAccount = new Map<string, string>()
+  for (const [cat, bySource] of catSpend) {
+    let best: string | null = null
+    let bestV = -Infinity
+    for (const [id, v] of bySource) {
+      if (v > bestV || (v === bestV && best !== null && id < best)) {
+        best = id
+        bestV = v
+      }
+    }
+    if (best !== null) categoryAccount.set(cat, best)
+  }
+
+  // ── Flows by day ──
+  const byDay = new Map<string, DayEntry[]>()
+  const add = (date: string, e: DayEntry): void => {
+    const list = byDay.get(date)
+    if (list) list.push(e)
+    else byDay.set(date, [e])
+  }
+  const monthFlow = new Array<number>(n).fill(0)
+  for (const f of input.flows) {
+    if (f.idx < 0 || f.idx >= n || f.amount === 0) continue
+    if (f.kind === 'variable') {
+      const acc = resolve(categoryAccount.get(f.category), defaultId)
+      const start = f.idx === 0 ? today : firstDayOfMonth(months[f.idx]!)
+      const end = lastDayOfMonth(months[f.idx]!)
+      const days = dayDiff(start, end) + 1
+      for (let k = 0; k < days; k++) add(addDays(start, k), { phase: 'out', acc, delta: -f.amount / days })
+      monthFlow[f.idx]! -= f.amount
+      continue
+    }
+    let acc: string
+    if (f.kind === 'income') acc = resolve(f.accountId, incomeId ?? undefined, defaultId)
+    else if (f.kind === 'payment') acc = resolve(f.accountId, defaultId)
+    else acc = resolve(billAccount.get(f.billId)?.sourceId, defaultId)
+    const date = f.date < today ? today : f.date
+    const sign = f.kind === 'income' ? 1 : -1
+    add(date, { phase: f.kind === 'income' ? 'income' : 'out', acc, delta: sign * f.amount })
+    monthFlow[f.idx]! += sign * f.amount
+  }
+  // Whatever the assignment lost against `net` (float noise) goes to unassigned on the last day of the month.
+  for (let i = 0; i < n; i++) {
+    const diff = input.net[i]! - monthFlow[i]!
+    if (diff !== 0) add(i === n - 1 ? horizonEnd : lastDayOfMonth(months[i]!), { phase: 'out', acc: UNASSIGNED_ACCOUNT, delta: diff })
+  }
+
+  // ── Card payments already decided by a cut before today ──
+  const cardPayments = new Map<string, { card: CardState; due: number }[]>()
+  const schedulePayment = (card: CardState, cut: string, due: number): void => {
+    const date = payDateAfter(cut, card.cfg.payDay)
+    if (date < today || date > horizonEnd) return
+    const list = cardPayments.get(date) ?? []
+    list.push({ card, due })
+    cardPayments.set(date, list)
+  }
+  for (const card of cards) {
+    const thisMonthCut = dayOf(monthOf(today), card.cfg.cutDay)
+    const cut = thisMonthCut < today ? thisMonthCut : dayOf(addMonthsToMonth(monthOf(today), -1), card.cfg.cutDay)
+    // Balance at the cut ≈ current balance + the card's withdrawals since then (transfers are not loaded).
+    let spentSince = 0
+    for (const tx of input.transactions) {
+      if (tx.type !== 'withdrawal' || tx.sourceId !== card.acc.id || tx.date <= cut || tx.date > today) continue
+      spentSince += input.txPrimary(tx) ?? 0
+    }
+    schedulePayment(card, cut, Math.max(0, -card.acc.startPrimary - spentSince))
+  }
+
+  // ── Daily ledger ──
+  const transfers: ProjectedTransfer[] = []
+  const transfer = (date: string, from: LedgerAccount, to: LedgerAccount, amount: number, reason: ProjectedTransfer['reason']): void => {
+    from.bal -= amount
+    to.bal += amount
+    transfers.push({ date, fromId: from.id, toId: to.id, amountPrimary: round2(amount), reason })
+  }
+  const topUps = new Map<string, { acc: LedgerAccount; month: string; date: string; before: number; total: number }>()
+  // One overdraft warning per negative run of an account (from the day it goes negative until it is back ≥ 0).
+  type OverdraftRun = { acc: LedgerAccount; month: string; date: string; min: number; minDate: string; endDate: string | null }
+  const overdraftRuns: OverdraftRun[] = []
+  const openRuns = new Map<string, OverdraftRun>()
+  const all = [...ledger.values(), unassigned]
+  const incomeAcc = incomeId ? ledger.get(incomeId)! : null
+
+  let idx = 0
+  for (let date = today; date <= horizonEnd; date = addDays(date, 1)) {
+    while (idx < n - 1 && monthOf(date) > months[idx]!) idx++
+    const month = months[idx]!
+    const entries = byDay.get(date) ?? []
+    // 1. income
+    for (const e of entries) if (e.phase === 'income') accOf(e.acc).bal += e.delta
+    // 2. card payments
+    for (const { card, due } of cardPayments.get(date) ?? []) {
+      const debt = Math.max(0, -card.acc.bal)
+      const override = card.cfg.paymentOverrides?.find((o) => o.month === month)
+      let amount: number
+      if (override) amount = override.amount * card.acc.factor
+      else if (card.cfg.rule === 'fixed') amount = Math.min((card.cfg.fixedAmount ?? 0) * card.acc.factor, debt)
+      else amount = due
+      if (amount > EPS) transfer(date, accOf(card.from), card.acc, amount, 'cardPayment')
+      if (card.cfg.rule === 'fixed') {
+        const after = Math.max(0, -card.acc.bal)
+        if (after > card.lastDebt + EPS && !card.growingMonths.has(month)) {
+          card.growingMonths.add(month)
+          warnings.push({
+            code: 'cardDebtGrowing',
+            month,
+            accountId: card.acc.id,
+            date,
+            amount: round2(after),
+            message: `Card ${card.acc.name}: debt after the ${date} payment (${fmt(after / card.acc.factor)} ${card.acc.currency}) is higher than after the previous one (${fmt(card.lastDebt / card.acc.factor)} ${card.acc.currency}) with the fixed payment rule`,
+          })
+        }
+        card.lastDebt = after
+      }
+    }
+    // 3. other outflows
+    for (const e of entries) if (e.phase === 'out') accOf(e.acc).bal += e.delta
+    // 4. automatic top-ups
+    if (incomeAcc) {
+      for (const id of operating) {
+        const acc = ledger.get(id)!
+        if (acc.bal >= -EPS) continue
+        const before = acc.bal
+        const amount = Math.min(-acc.bal, Math.max(0, incomeAcc.bal))
+        if (amount <= EPS) continue
+        transfer(date, incomeAcc, acc, amount, 'autoTopUp')
+        const key = `${id}|${month}`
+        const t = topUps.get(key)
+        if (t) t.total += amount
+        else topUps.set(key, { acc, month, date, before, total: amount })
+      }
+    }
+    // 5. statement cuts (end of day)
+    for (const card of cards) {
+      if (date === dayOf(month, card.cfg.cutDay)) schedulePayment(card, date, Math.max(0, -card.acc.bal))
+    }
+    // 6. overdrafts, minimums and month ends
+    for (const acc of all) {
+      if (acc.bal < acc.min) {
+        acc.min = acc.bal
+        acc.minDate = date
+      }
+      if (acc.kind !== 'asset') continue
+      const run = openRuns.get(acc.id)
+      if (acc.bal < -EPS) {
+        if (!run) {
+          const r: OverdraftRun = { acc, month, date, min: acc.bal, minDate: date, endDate: null }
+          overdraftRuns.push(r)
+          openRuns.set(acc.id, r)
+        } else if (acc.bal < run.min) {
+          run.min = acc.bal
+          run.minDate = date
+        }
+      } else if (run) {
+        run.endDate = date
+        openRuns.delete(acc.id)
+      }
+    }
+    if (date === lastDayOfMonth(month)) for (const acc of all) acc.eom[idx] = acc.bal
+  }
+
+  for (const t of topUps.values()) {
+    const src = incomeAcc!
+    const srcPart = src.currency !== t.acc.currency ? ` (${fmt(t.total / src.factor)} ${src.currency})` : ''
+    warnings.push({
+      code: 'topUpNeeded',
+      month: t.month,
+      accountId: t.acc.id,
+      date: t.date,
+      amount: round2(t.total),
+      message: `${t.acc.name} would be at ${fmt(t.before / t.acc.factor)} ${t.acc.currency} on ${t.date}: transfer ${fmt(t.total / t.acc.factor)} ${t.acc.currency}${srcPart} from ${src.name} before that day`,
+    })
+  }
+  for (const o of overdraftRuns) {
+    warnings.push({
+      code: 'overdraft',
+      month: o.month,
+      accountId: o.acc.id,
+      date: o.date,
+      amount: round2(o.min),
+      message: `${o.acc.name} goes negative on ${o.date} (minimum ${fmt(o.min / o.acc.factor)} ${o.acc.currency} on ${o.minDate}); ${o.endDate ? `back to ≥ 0 on ${o.endDate}` : 'still negative at the end of the horizon'}`,
+    })
+  }
+
+  // ── Rows ──
+  const ordered: LedgerAccount[] = []
+  const push = (acc: LedgerAccount | undefined): void => {
+    if (acc && !ordered.includes(acc)) ordered.push(acc)
+  }
+  if (incomeAcc) push(incomeAcc)
+  for (const id of operating) push(ledger.get(id))
+  const byName = (a: LedgerAccount, b: LedgerAccount): number => a.name.localeCompare(b.name) || a.id.localeCompare(b.id)
+  for (const acc of [...ledger.values()].filter((a) => a.kind === 'asset').sort(byName)) push(acc)
+  for (const acc of [...ledger.values()].filter((a) => a.kind === 'card').sort(byName)) push(acc)
+
+  const eomPrimary = new Map<LedgerAccount, number[]>()
+  for (const acc of [...ordered, unassigned]) eomPrimary.set(acc, acc.eom.map(round2))
+  const showUnassigned = unassigned.eom.some((v) => round2(v) !== 0)
+  // Rounding each row can leave a few cents against round2(balance): they go to unassigned when it is shown,
+  // otherwise to the row with the largest balance that month.
+  const check: number[] = []
+  for (let i = 0; i < n; i++) {
+    const target = round2(input.balance[i]!)
+    const rowsNow = showUnassigned ? [...ordered, unassigned] : ordered
+    const total = rowsNow.reduce((s, a) => s + eomPrimary.get(a)![i]!, 0)
+    const residual = round2(target - total)
+    // Only rounding is absorbed (≤ 1 cent per row); anything larger is a real mismatch and stays visible in `check`.
+    if (residual !== 0 && Math.abs(residual) <= 0.01 * (rowsNow.length + 1)) {
+      let dest: LedgerAccount = unassigned
+      if (!showUnassigned && ordered.length > 0) {
+        dest = ordered.reduce((m, a) => (Math.abs(eomPrimary.get(a)![i]!) > Math.abs(eomPrimary.get(m)![i]!) ? a : m), ordered[0]!)
+      }
+      eomPrimary.get(dest)![i] = round2(eomPrimary.get(dest)![i]! + residual)
+    }
+  }
+  const finalUnassigned = showUnassigned || eomPrimary.get(unassigned)!.some((v) => v !== 0)
+  const finalRows = finalUnassigned ? [...ordered, unassigned] : ordered
+  for (let i = 0; i < n; i++) {
+    const total = finalRows.reduce((s, a) => s + eomPrimary.get(a)![i]!, 0)
+    check.push(round2(total - round2(input.balance[i]!)))
+  }
+
+  const rows: AccountBalanceRow[] = finalRows.map((acc) => {
+    const primaryEom = eomPrimary.get(acc)!
+    return {
+      id: acc.id,
+      name: acc.name,
+      currency: acc.currency,
+      kind: acc.kind,
+      start: round2(acc.startPrimary / acc.factor),
+      startPrimary: round2(acc.startPrimary),
+      endOfMonth: primaryEom.map((v) => round2(v / acc.factor)),
+      endOfMonthPrimary: primaryEom,
+      minPrimary: round2(acc.min),
+      minDate: acc.minDate,
+    }
+  })
+
+  return { accountBalances: { rows, transfers, check }, warnings }
+}

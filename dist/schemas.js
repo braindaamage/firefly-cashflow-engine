@@ -30,7 +30,12 @@ export const DEFAULT_CONFIG = {
     debtLinks: [],
     fxOverrides: {},
     rangeMode: 'mid',
+    accounts: { operatingAccountIds: [], cards: [] },
 };
+/** A fresh copy of the default `accounts` configuration. */
+export function defaultAccountsConfig() {
+    return { operatingAccountIds: [], cards: [] };
+}
 /** Returns a fresh copy of the default configuration. */
 export function defaultConfig() {
     return {
@@ -40,6 +45,7 @@ export function defaultConfig() {
         excludedAccountIds: [],
         debtLinks: [],
         fxOverrides: {},
+        accounts: defaultAccountsConfig(),
     };
 }
 /** An empty items document (what `readItems` returns when the preference does not exist). */
@@ -272,6 +278,60 @@ export const ItemsDocSchema = z
 });
 // ─── Configuration ────────────────────────────────────────────────────────────
 export const DebtLinkSchema = z.object({ liabilityId: z.string().min(1), billId: z.string().min(1) });
+const DayOfMonthSchema = z.number().int().min(1).max(31);
+/** Credit card modelled by the per-account breakdown. */
+export const CardConfigSchema = z
+    .object({
+    accountId: z.string().min(1).describe('Firefly asset account of the card (usually role ccAsset, negative balance = debt)'),
+    cutDay: DayOfMonthSchema.describe('Day of the month the statement is cut (1–31, clamped to the length of the month)'),
+    payDay: DayOfMonthSchema.describe('Day of the month the statement is paid (1–31, clamped): the first such day strictly after the cut, so a payDay ≤ cutDay falls in the next month'),
+    fromAccountId: z.string().min(1).describe('Asset account the card payment is taken from'),
+    rule: z
+        .enum(['statement', 'fixed'])
+        .describe('statement = pay the whole statement debt at the cut; fixed = pay min(fixedAmount, current debt) on the pay day'),
+    fixedAmount: positive.optional().describe("Amount paid each month with rule 'fixed', in the card's currency (required for that rule)"),
+    paymentOverrides: z
+        .array(z
+        .object({
+        month: MonthSchema.describe('Month (YYYY-MM) in which the payment falls'),
+        amount: finite.nonnegative().describe("Amount paid that month instead of the rule's, in the card's currency"),
+    })
+        .strict())
+        .optional()
+        .describe('Payments of specific months that replace the amount given by the rule'),
+})
+    .strict()
+    .superRefine((c, ctx) => {
+    if (c.rule === 'fixed' && c.fixedAmount === undefined) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, message: "rule 'fixed' requires fixedAmount", path: ['fixedAmount'] });
+    }
+    const seen = new Set();
+    c.paymentOverrides?.forEach((o, i) => {
+        if (seen.has(o.month)) {
+            ctx.addIssue({ code: z.ZodIssueCode.custom, message: `Duplicate payment override for ${o.month}`, path: ['paymentOverrides', i, 'month'] });
+        }
+        seen.add(o.month);
+    });
+});
+/** Per-account breakdown settings (balance by account, cards and automatic top-ups). */
+export const AccountsConfigSchema = z
+    .object({
+    incomeAccountId: z
+        .string()
+        .min(1)
+        .optional()
+        .describe('Asset account that receives income by default and funds the automatic top-ups of the operating accounts'),
+    operatingAccountIds: z
+        .array(z.string().min(1))
+        .describe('Accounts kept at or above 0 with automatic transfers from incomeAccountId (in priority order)'),
+    defaultAccountId: z
+        .string()
+        .min(1)
+        .optional()
+        .describe('Account used for flows whose account cannot be inferred (bills, variable spending, payments, income)'),
+    cards: z.array(CardConfigSchema).describe('Credit cards: statement cut day, pay day, paying account and rule'),
+})
+    .strict();
 /** Strict configuration schema (used when writing). */
 export const CashflowConfigSchema = z.object({
     version: z.literal(1),
@@ -283,7 +343,34 @@ export const CashflowConfigSchema = z.object({
     debtLinks: z.array(DebtLinkSchema),
     fxOverrides: z.record(CurrencyCodeSchema, positive),
     rangeMode: RangeModeSchema,
+    accounts: AccountsConfigSchema.default(() => defaultAccountsConfig()),
 });
+/**
+ * Tolerant `accounts` schema: each field falls back on its own and invalid
+ * cards are dropped one by one; a missing or broken section gives the default.
+ */
+const AccountsConfigReadSchema = z
+    .object({
+    incomeAccountId: z.string().min(1).optional().catch(undefined),
+    operatingAccountIds: z.array(z.string().min(1)).catch(() => []),
+    defaultAccountId: z.string().min(1).optional().catch(undefined),
+    cards: z
+        .array(z.unknown())
+        .catch(() => [])
+        .transform((xs) => xs.flatMap((x) => {
+        const r = CardConfigSchema.safeParse(x);
+        return r.success ? [r.data] : [];
+    })),
+})
+    .transform((a) => {
+    const out = { operatingAccountIds: a.operatingAccountIds, cards: a.cards };
+    if (a.incomeAccountId !== undefined)
+        out.incomeAccountId = a.incomeAccountId;
+    if (a.defaultAccountId !== undefined)
+        out.defaultAccountId = a.defaultAccountId;
+    return out;
+})
+    .catch(() => defaultAccountsConfig());
 /**
  * Tolerant configuration schema (used when reading): missing or invalid
  * fields fall back to their default value.
@@ -301,6 +388,7 @@ export const CashflowConfigReadSchema = z
     debtLinks: CashflowConfigSchema.shape.debtLinks.catch(() => []),
     fxOverrides: CashflowConfigSchema.shape.fxOverrides.catch(() => ({})),
     rangeMode: RangeModeSchema.catch(DEFAULT_CONFIG.rangeMode),
+    accounts: AccountsConfigReadSchema,
 })
     .catch(() => defaultConfig());
 /** Parses a stored configuration tolerantly (never throws). */

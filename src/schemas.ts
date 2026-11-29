@@ -33,6 +33,12 @@ export const DEFAULT_CONFIG = {
   debtLinks: [] as { liabilityId: string; billId: string }[],
   fxOverrides: {} as Record<string, number>,
   rangeMode: 'mid' as 'min' | 'mid' | 'max',
+  accounts: { operatingAccountIds: [] as string[], cards: [] as CardConfig[] } as AccountsConfig,
+}
+
+/** A fresh copy of the default `accounts` configuration. */
+export function defaultAccountsConfig(): AccountsConfig {
+  return { operatingAccountIds: [], cards: [] }
 }
 
 /** Returns a fresh copy of the default configuration. */
@@ -44,6 +50,7 @@ export function defaultConfig(): CashflowConfig {
     excludedAccountIds: [],
     debtLinks: [],
     fxOverrides: {},
+    accounts: defaultAccountsConfig(),
   }
 }
 
@@ -319,6 +326,69 @@ export type ItemsDoc = { version: 1; rev: number; updatedAt: string; items: Item
 export const DebtLinkSchema = z.object({ liabilityId: z.string().min(1), billId: z.string().min(1) })
 export type DebtLink = z.infer<typeof DebtLinkSchema>
 
+const DayOfMonthSchema = z.number().int().min(1).max(31)
+
+/** Credit card modelled by the per-account breakdown. */
+export const CardConfigSchema = z
+  .object({
+    accountId: z.string().min(1).describe('Firefly asset account of the card (usually role ccAsset, negative balance = debt)'),
+    cutDay: DayOfMonthSchema.describe('Day of the month the statement is cut (1–31, clamped to the length of the month)'),
+    payDay: DayOfMonthSchema.describe(
+      'Day of the month the statement is paid (1–31, clamped): the first such day strictly after the cut, so a payDay ≤ cutDay falls in the next month',
+    ),
+    fromAccountId: z.string().min(1).describe('Asset account the card payment is taken from'),
+    rule: z
+      .enum(['statement', 'fixed'])
+      .describe('statement = pay the whole statement debt at the cut; fixed = pay min(fixedAmount, current debt) on the pay day'),
+    fixedAmount: positive.optional().describe("Amount paid each month with rule 'fixed', in the card's currency (required for that rule)"),
+    paymentOverrides: z
+      .array(
+        z
+          .object({
+            month: MonthSchema.describe('Month (YYYY-MM) in which the payment falls'),
+            amount: finite.nonnegative().describe("Amount paid that month instead of the rule's, in the card's currency"),
+          })
+          .strict(),
+      )
+      .optional()
+      .describe('Payments of specific months that replace the amount given by the rule'),
+  })
+  .strict()
+  .superRefine((c, ctx) => {
+    if (c.rule === 'fixed' && c.fixedAmount === undefined) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: "rule 'fixed' requires fixedAmount", path: ['fixedAmount'] })
+    }
+    const seen = new Set<string>()
+    c.paymentOverrides?.forEach((o, i) => {
+      if (seen.has(o.month)) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, message: `Duplicate payment override for ${o.month}`, path: ['paymentOverrides', i, 'month'] })
+      }
+      seen.add(o.month)
+    })
+  })
+export type CardConfig = z.infer<typeof CardConfigSchema>
+
+/** Per-account breakdown settings (balance by account, cards and automatic top-ups). */
+export const AccountsConfigSchema = z
+  .object({
+    incomeAccountId: z
+      .string()
+      .min(1)
+      .optional()
+      .describe('Asset account that receives income by default and funds the automatic top-ups of the operating accounts'),
+    operatingAccountIds: z
+      .array(z.string().min(1))
+      .describe('Accounts kept at or above 0 with automatic transfers from incomeAccountId (in priority order)'),
+    defaultAccountId: z
+      .string()
+      .min(1)
+      .optional()
+      .describe('Account used for flows whose account cannot be inferred (bills, variable spending, payments, income)'),
+    cards: z.array(CardConfigSchema).describe('Credit cards: statement cut day, pay day, paying account and rule'),
+  })
+  .strict()
+export type AccountsConfig = z.infer<typeof AccountsConfigSchema>
+
 /** Strict configuration schema (used when writing). */
 export const CashflowConfigSchema = z.object({
   version: z.literal(1),
@@ -330,8 +400,36 @@ export const CashflowConfigSchema = z.object({
   debtLinks: z.array(DebtLinkSchema),
   fxOverrides: z.record(CurrencyCodeSchema, positive),
   rangeMode: RangeModeSchema,
+  accounts: AccountsConfigSchema.default(() => defaultAccountsConfig()),
 })
 export type CashflowConfig = z.infer<typeof CashflowConfigSchema>
+
+/**
+ * Tolerant `accounts` schema: each field falls back on its own and invalid
+ * cards are dropped one by one; a missing or broken section gives the default.
+ */
+const AccountsConfigReadSchema = z
+  .object({
+    incomeAccountId: z.string().min(1).optional().catch(undefined),
+    operatingAccountIds: z.array(z.string().min(1)).catch(() => []),
+    defaultAccountId: z.string().min(1).optional().catch(undefined),
+    cards: z
+      .array(z.unknown())
+      .catch(() => [])
+      .transform((xs) =>
+        xs.flatMap((x) => {
+          const r = CardConfigSchema.safeParse(x)
+          return r.success ? [r.data] : []
+        }),
+      ),
+  })
+  .transform((a): AccountsConfig => {
+    const out: AccountsConfig = { operatingAccountIds: a.operatingAccountIds, cards: a.cards }
+    if (a.incomeAccountId !== undefined) out.incomeAccountId = a.incomeAccountId
+    if (a.defaultAccountId !== undefined) out.defaultAccountId = a.defaultAccountId
+    return out
+  })
+  .catch(() => defaultAccountsConfig())
 
 /**
  * Tolerant configuration schema (used when reading): missing or invalid
@@ -350,6 +448,7 @@ export const CashflowConfigReadSchema = z
     debtLinks: CashflowConfigSchema.shape.debtLinks.catch(() => []),
     fxOverrides: CashflowConfigSchema.shape.fxOverrides.catch(() => ({})),
     rangeMode: RangeModeSchema.catch(DEFAULT_CONFIG.rangeMode),
+    accounts: AccountsConfigReadSchema,
   })
   .catch(() => defaultConfig())
 
@@ -453,6 +552,10 @@ export type WarningCode =
   | 'invalidBill'
   | 'staleRate'
   | 'overdueBill'
+  | 'topUpNeeded'
+  | 'overdraft'
+  | 'cardDebtGrowing'
+  | 'invalidAccountsConfig'
 
 export interface Warning {
   code: WarningCode
@@ -462,8 +565,16 @@ export interface Warning {
   journalId?: string
   /** missingRate / staleRate: affected currency. */
   currency?: string
-  /** negativeBalance / negativeBalanceAtMax: balance at the end of `month`. */
+  /**
+   * negativeBalance / negativeBalanceAtMax: balance at the end of `month`.
+   * topUpNeeded: total transferred in the month; overdraft: minimum balance; cardDebtGrowing: debt after the payment
+   * (all in the primary currency).
+   */
   amount?: number
+  /** topUpNeeded / overdraft / cardDebtGrowing / invalidAccountsConfig: account concerned. */
+  accountId?: string
+  /** topUpNeeded / overdraft: first day of the month it happens; cardDebtGrowing: payment date. */
+  date?: string
   message: string
 }
 
@@ -539,6 +650,45 @@ export interface AccountNeed {
   earliestDate: string
 }
 
+/** Balance of one asset account (or of the unassigned bucket) along the horizon. */
+export interface AccountBalanceRow {
+  /** Firefly account id, or `unassigned` for flows whose account is unknown. */
+  id: string
+  name: string
+  /** Original currency of the account (the primary currency for `unassigned`). */
+  currency: string
+  kind: 'asset' | 'card' | 'unassigned'
+  /** Current balance in the account currency (= startPrimary / factor). */
+  start: number
+  /** Current balance in the primary currency (same formula as `startingBalance`). */
+  startPrimary: number
+  /** Balance at the end of each month of `months`, in the account currency. */
+  endOfMonth: number[]
+  /** Balance at the end of each month of `months`, in the primary currency. */
+  endOfMonthPrimary: number[]
+  /** Lowest end-of-day balance in the horizon (primary currency), never above `startPrimary`. */
+  minPrimary: number
+  /** Day of `minPrimary`, or null when the balance never drops below the starting one. */
+  minDate: string | null
+}
+
+/** Internal transfer projected by the breakdown (does not change the total balance). */
+export interface ProjectedTransfer {
+  date: string
+  fromId: string
+  toId: string
+  amountPrimary: number
+  reason: 'cardPayment' | 'autoTopUp'
+}
+
+/** Projected balance broken down by asset account. */
+export interface AccountBalances {
+  rows: AccountBalanceRow[]
+  transfers: ProjectedTransfer[]
+  /** Per month: sum of the rows' `endOfMonthPrimary` minus `balance` (0 when consistent). */
+  check: number[]
+}
+
 export interface ProjectionResult {
   months: string[]
   currency: CurrencyInfo
@@ -556,6 +706,8 @@ export interface ProjectionResult {
   categoryStats: CategoryStat[]
   /** Current month: plan (whole month) and actual (up to today); index 0 of `values` is what is still pending. */
   currentMonth: CurrentMonth
+  /** Projected balance by asset account at each month end, card payments, automatic top-ups. */
+  accountBalances: AccountBalances
   warnings: Warning[]
   meta: {
     today: string

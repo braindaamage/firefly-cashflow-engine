@@ -1,4 +1,5 @@
 import { addDays, addMonthsClamped, addMonthsToMonth, dayDiff, firstDayOfMonth, isValidDate, lastDayOfMonth, monthDiff, monthOf, parseDate, } from './dates.js';
+import { computeAccountBalances } from './accounts.js';
 import { DEBT_ACCOUNT_TYPES, PAYOFF_EPSILON, POSSIBLY_PAID_DAYS, POSSIBLY_PAID_TOLERANCE, UNCATEGORIZED, } from './schemas.js';
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 /** Rounds to 2 decimals (half away from zero), normalising −0 to 0. */
@@ -262,6 +263,8 @@ function runCore(today, data, config, items, horizonMonths, mode) {
     const incomes = items.filter((i) => i.kind === 'income');
     const overrides = items.filter((i) => i.kind === 'categoryOverride');
     const adjustments = items.filter((i) => i.kind === 'billAdjustment');
+    // Every value added to a cell, for the balance by account (accounts.ts).
+    const flows = [];
     // ── History window ──
     const prevMonth = addMonthsToMonth(curMonth, -1);
     const nominalFirst = addMonthsToMonth(curMonth, -config.historyMonths);
@@ -327,14 +330,14 @@ function runCore(today, data, config, items, horizonMonths, mode) {
     const excluded = new Set(config.excludedCategories);
     const subscriptionOnly = new Set(config.subscriptionOnlyCategories);
     const catTotals = new Map();
+    const isHistoryVariable = (tx) => tx.type === 'withdrawal' &&
+        !tx.billId &&
+        !(tx.destinationType && DEBT_ACCOUNT_TYPES.includes(tx.destinationType)) &&
+        historyIdx.has(monthOf(tx.date));
     for (const tx of data.transactions) {
-        if (tx.type !== 'withdrawal' || tx.billId)
-            continue;
-        if (tx.destinationType && DEBT_ACCOUNT_TYPES.includes(tx.destinationType))
+        if (!isHistoryVariable(tx))
             continue;
         const hi = historyIdx.get(monthOf(tx.date));
-        if (hi === undefined)
-            continue;
         const amount = pcValue(tx.pcAmount, tx.amount, tx.currency) ?? toPrimary(tx.amount, tx.currency);
         if (amount === null)
             continue;
@@ -434,6 +437,8 @@ function runCore(today, data, config, items, horizonMonths, mode) {
             else if (v !== 0) {
                 addToRow(row, i, v);
             }
+            if (v !== 0)
+                flows.push({ kind: 'variable', idx: i, amount: v, category: cat });
         }
         variableRows.push(row);
     }
@@ -583,6 +588,7 @@ function runCore(today, data, config, items, horizonMonths, mode) {
                 continue;
             addToRow(row, idx, p.v, p.opts);
             monthly[idx] += p.v;
+            flows.push({ kind: 'bill', idx, date: date < today ? today : date, amount: p.v, billId: bill.id });
         }
         for (const date of planned)
             row.plan += price(date)?.v ?? 0;
@@ -680,6 +686,7 @@ function runCore(today, data, config, items, horizonMonths, mode) {
             estimated: p.status === 'estimated',
             ...(p.range ? { range: { min: amt.min * f, max: amt.max * f } } : {}),
         });
+        flows.push({ kind: 'payment', idx, date: p.date < today ? today : p.date, amount: v, accountId: p.sourceAccountId });
         if (p.sourceAccountId) {
             const month = months[idx];
             const nk = `${month}|${p.sourceAccountId}`;
@@ -778,6 +785,7 @@ function runCore(today, data, config, items, horizonMonths, mode) {
                 estimated: inc.status === 'estimated',
                 ...(entry ? { scheduleFrom: entry.from } : {}),
             });
+            flows.push({ kind: 'income', idx, date: date < today ? today : date, amount: v, accountId: inc.destinationAccountId });
         }
         if (row.cells.some(Boolean) || row.plan !== 0 || row.actual !== 0)
             incomeRows.push(row);
@@ -848,16 +856,34 @@ function runCore(today, data, config, items, horizonMonths, mode) {
         actual: { income: round2(income.rawActual), outflow: round2(actualOutflow), net: round2(income.rawActual - actualOutflow) },
     };
     const excludedAccounts = new Set(config.excludedAccountIds);
+    const accountPrimary = (a) => pcValue(a.pcCurrentBalance, a.currentBalance, a.currency) ?? toPrimary(a.currentBalance, a.currency) ?? 0;
     let startingBalance = 0;
     for (const a of data.accounts) {
         if (a.type !== 'asset' || !a.active || excludedAccounts.has(a.id))
             continue;
-        startingBalance += pcValue(a.pcCurrentBalance, a.currentBalance, a.currency) ?? toPrimary(a.currentBalance, a.currency) ?? 0;
+        startingBalance += accountPrimary(a);
     }
     const balance = [];
     let running = startingBalance;
     for (const x of net)
         balance.push((running += x));
+    // ── Balance by account ──
+    const byAccount = computeAccountBalances({
+        today,
+        months,
+        primary,
+        accounts: data.accounts,
+        transactions: data.transactions,
+        config,
+        flows,
+        net,
+        balance,
+        accountPrimary,
+        txPrimary,
+        factorOf,
+        isHistoryVariable,
+    });
+    warnings.push(...byAccount.warnings);
     // ── Debts ──
     const debts = [];
     // Payments that pay down a liability (liabilityId), per month.
@@ -1054,6 +1080,7 @@ function runCore(today, data, config, items, horizonMonths, mode) {
         accountNeeds,
         incomeReference,
         categoryStats: rawStats.map((s) => ({ ...s, mean: round2(s.mean), median: round2(s.median) })),
+        accountBalances: byAccount.accountBalances,
         warnings,
         historyMonthsUsed,
         historyRange,
@@ -1122,6 +1149,7 @@ export function computeProjection(input) {
         incomeReference: core.incomeReference === null ? null : round2(core.incomeReference),
         categoryStats: core.categoryStats,
         currentMonth: core.currentMonth,
+        accountBalances: core.accountBalances,
         warnings,
         meta: {
             today,
