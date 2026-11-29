@@ -3,7 +3,6 @@ import {
   addMonthsClamped,
   addMonthsToMonth,
   dayDiff,
-  daysInMonth,
   firstDayOfMonth,
   isValidDate,
   lastDayOfMonth,
@@ -24,9 +23,12 @@ import type {
   BillInput,
   CashflowConfig,
   CategoryOverrideItem,
+  CategoryOverrideScheduleEntry,
   CategoryStat,
   Cell,
+  CurrentMonth,
   Debt,
+  HistoryTransaction,
   IncomeItem,
   Item,
   PaymentItem,
@@ -190,10 +192,14 @@ interface RowAcc {
   cells: (CellAcc | null)[]
   currencies: Set<string>
   sortKey: string
+  /** Current month as planned (whole month, primary currency). */
+  plan: number
+  /** Current month as it really happened up to today (primary currency). */
+  actual: number
 }
 
 function newRow(id: string, label: string, n: number, sortKey = ''): RowAcc {
-  return { id, label, cells: new Array<CellAcc | null>(n).fill(null), currencies: new Set(), sortKey }
+  return { id, label, cells: new Array<CellAcc | null>(n).fill(null), currencies: new Set(), sortKey, plan: 0, actual: 0 }
 }
 
 function addToRow(
@@ -241,6 +247,8 @@ function finalizeRow(row: RowAcc): Row {
     }),
   }
   if (row.currencies.size === 1) out.currency = [...row.currencies][0]!
+  out.plan = round2(row.plan)
+  out.actual = round2(row.actual)
   return out
 }
 
@@ -250,19 +258,34 @@ function rowTotals(rows: RowAcc[], n: number): number[] {
   return t
 }
 
-function section(rows: RowAcc[], n: number): { section: Section; raw: number[] } {
+interface SectionAcc {
+  section: Section
+  raw: number[]
+  rawPlan: number
+  rawActual: number
+}
+
+function section(rows: RowAcc[], n: number): SectionAcc {
   const raw = rowTotals(rows, n)
-  return { section: { total: raw.map(round2), rows: rows.map(finalizeRow) }, raw }
+  const rawPlan = sum(rows.map((r) => r.plan))
+  const rawActual = sum(rows.map((r) => r.actual))
+  return {
+    section: { total: raw.map(round2), rows: rows.map(finalizeRow), planTotal: round2(rawPlan), actualTotal: round2(rawActual) },
+    raw,
+    rawPlan,
+    rawActual,
+  }
 }
 
 // ─── Core ─────────────────────────────────────────────────────────────────────
 
 interface CoreResult {
   months: string[]
-  income: { section: Section; raw: number[] }
-  variable: { section: Section; raw: number[] }
-  bills: { section: Section; raw: number[] }
-  payments: { section: Section; raw: number[] }
+  income: SectionAcc
+  variable: SectionAcc
+  bills: SectionAcc
+  payments: SectionAcc
+  currentMonth: CurrentMonth
   outflow: number[]
   net: number[]
   balance: number[]
@@ -285,13 +308,13 @@ function runCore(
   horizonMonths: number,
   mode: RangeMode,
 ): CoreResult {
-  const t = parseDate(today)
+  parseDate(today)
   const curMonth = monthOf(today)
   const n = horizonMonths + 1
   const months = Array.from({ length: n }, (_, i) => addMonthsToMonth(curMonth, i))
   const horizonEnd = lastDayOfMonth(months[n - 1]!)
-  const dim = daysInMonth(t.y, t.m)
-  const remainingFraction = (dim - t.d) / dim
+  const curStart = firstDayOfMonth(curMonth)
+  const curEnd = lastDayOfMonth(curMonth)
   const warnings: Warning[] = []
   const primary = data.currency.code
 
@@ -367,6 +390,44 @@ function runCore(
     warnings.push({ code: 'noHistory', message: 'No complete month of history: variable spending is 0' })
   }
 
+  // ── Current month (plan vs actual) ──
+  // Transactions of the current month up to today, and the ones already counted in some row's `actual`.
+  const curTx = data.transactions.filter((tx) => monthOf(tx.date) === curMonth)
+  // Journals an agent linked to an item: they count in that item's actual, never in variable.
+  const itemJournals = new Set<string>()
+  for (const i of items) if ('paidJournals' in i && i.paidJournals) for (const j of i.paidJournals) if (j) itemJournals.add(j)
+  const counted = new Set<HistoryTransaction>()
+  const txPrimary = (tx: HistoryTransaction): number | null =>
+    pcValue(tx.pcAmount, tx.amount, tx.currency) ?? toPrimary(tx.amount, tx.currency)
+  const txByJournal = new Map<string, HistoryTransaction[]>()
+  for (const tx of data.transactions) {
+    if (!tx.journalId) continue
+    const list = txByJournal.get(tx.journalId) ?? []
+    list.push(tx)
+    txByJournal.set(tx.journalId, list)
+  }
+  /**
+   * Actual of an item linked by `paidJournals`: this month's transactions of `type`
+   * whose journal is linked. `loaded` tells whether any linked journal was loaded at all.
+   */
+  const linkedActual = (journals: string[] | undefined, type: HistoryTransaction['type']): { amount: number; loaded: boolean } => {
+    let amount = 0
+    let loaded = false
+    for (const j of new Set(journals ?? [])) {
+      if (!j) continue
+      for (const tx of txByJournal.get(j) ?? []) {
+        loaded = true
+        // A transaction belongs to one owner only: bills and earlier items keep it.
+        if (tx.type !== type || monthOf(tx.date) !== curMonth || counted.has(tx)) continue
+        const v = txPrimary(tx)
+        if (v === null) continue
+        amount += v
+        counted.add(tx)
+      }
+    }
+    return { amount, loaded }
+  }
+
   // ── Variable spending ──
   const excluded = new Set(config.excludedCategories)
   const subscriptionOnly = new Set(config.subscriptionOnlyCategories)
@@ -412,29 +473,54 @@ function runCore(
       if (!cur || o.from >= cur.from) slots[i] = o
     }
   }
+  // Actual of the current month: same filter as history; excluded categories go to "other outflows".
+  const variableActual = new Map<string, number>()
+  for (const tx of curTx) {
+    if (tx.type !== 'withdrawal' || tx.billId) continue
+    if (tx.destinationType && DEBT_ACCOUNT_TYPES.includes(tx.destinationType)) continue
+    const cat = tx.category ?? UNCATEGORIZED
+    if (excluded.has(cat)) continue
+    if (tx.journalId && itemJournals.has(tx.journalId)) continue
+    const amount = txPrimary(tx)
+    if (amount === null) continue
+    variableActual.set(cat, (variableActual.get(cat) ?? 0) + amount)
+    counted.add(tx)
+  }
   const variableCats = new Set<string>()
   for (const s of rawStats) if (s.mode === 'average' && s.mean !== 0) variableCats.add(s.category)
   for (const [cat, slots] of overrideAt) if (slots.some(Boolean)) variableCats.add(cat)
+  for (const [cat, amount] of variableActual) if (amount !== 0) variableCats.add(cat)
   const variableRows: RowAcc[] = []
   for (const cat of variableCats) {
     const row = newRow(cat, cat, n)
     const slots = overrideAt.get(cat)
     for (let i = 0; i < n; i++) {
-      const frac = i === 0 ? remainingFraction : 1
       const o = slots?.[i]
+      let full = 0
+      let entry: CategoryOverrideScheduleEntry | undefined
       if (o) {
-        const entry = scheduleEntryFor(o.schedule, months[i]!)
-        const v = toPrimary(entry?.amount ?? o.amount, o.currency)
+        entry = scheduleEntryFor(o.schedule, months[i]!)
+        full = toPrimary(entry?.amount ?? o.amount, o.currency) ?? 0
         row.currencies.add(o.currency)
-        addToRow(row, i, (v ?? 0) * frac, {
+      } else if (modeOf(cat) === 'average') {
+        full = meanOf.get(cat) ?? 0
+      }
+      let v = full
+      if (i === 0) {
+        // Current month: plan is the whole month, pending what is left of it after the actual.
+        row.plan = full
+        row.actual = variableActual.get(cat) ?? 0
+        v = Math.max(full - row.actual, 0)
+      }
+      if (o) {
+        addToRow(row, i, v, {
           manual: true,
           itemId: o.id,
           estimated: o.status === 'estimated',
           ...(entry ? { scheduleFrom: entry.from } : {}),
         })
-      } else if (modeOf(cat) === 'average') {
-        const mean = meanOf.get(cat) ?? 0
-        if (mean !== 0) addToRow(row, i, mean * frac)
+      } else if (v !== 0) {
+        addToRow(row, i, v)
       }
     }
     variableRows.push(row)
@@ -453,6 +539,15 @@ function runCore(
   }
   const billMonthly = new Map<string, number[]>()
   const billRows: RowAcc[] = []
+  // Bills that got a row (active and valid): their transactions count in the bills' actual.
+  const processedBills = new Set<string>()
+  const billActual = new Map<string, HistoryTransaction[]>()
+  for (const tx of curTx) {
+    if (tx.type !== 'withdrawal' || !tx.billId) continue
+    const list = billActual.get(tx.billId) ?? []
+    list.push(tx)
+    billActual.set(tx.billId, list)
+  }
   for (const bill of data.bills) {
     if (!bill.active) continue
     if (!isValidDate(bill.startDate)) {
@@ -463,13 +558,27 @@ function runCore(
       })
       continue
     }
-    const curStart = firstDayOfMonth(curMonth)
+    processedBills.add(bill.id)
     const around = billOccurrencesAround(bill, curMonth, horizonEnd)
+    // extendsBill adjustments: same cadence and day, ignoring the bill's endDate, only after it.
+    const extended: string[] = []
+    if (bill.endDate) {
+      for (const a of adjustments) {
+        if (a.billId !== bill.id || !a.extendsBill || a.until === undefined) continue
+        const from = a.from > curStart ? a.from : curStart
+        const to = a.until < horizonEnd ? a.until : horizonEnd
+        if (from > to) continue
+        for (const d of billOccurrences({ ...bill, endDate: a.until }, from, to)) {
+          if (d > bill.endDate && !extended.includes(d)) extended.push(d)
+        }
+      }
+    }
     const paidOcc = new Set<string>()
     for (const paid of bill.paidDatesThisMonth) {
       let best: string | null = null
       let bestDist = Infinity
-      for (const d of around) {
+      // Extended occurrences (after the bill's endDate) can be paid too.
+      for (const d of [...around, ...extended]) {
         const dist = Math.abs(dayDiff(d, paid))
         if (dist < bestDist) {
           best = d
@@ -483,19 +592,11 @@ function runCore(
     const projected = around.filter(
       (d) => d >= curStart && d <= horizonEnd && !(monthOf(d) === curMonth && paidOcc.has(d)),
     )
-    // extendsBill adjustments: same cadence and day, ignoring the bill's endDate, only after it.
-    if (bill.endDate) {
-      for (const a of adjustments) {
-        if (a.billId !== bill.id || !a.extendsBill || a.until === undefined) continue
-        const from = a.from > curStart ? a.from : curStart
-        const to = a.until < horizonEnd ? a.until : horizonEnd
-        if (from > to) continue
-        for (const d of billOccurrences({ ...bill, endDate: a.until }, from, to)) {
-          if (d > bill.endDate && !projected.includes(d)) projected.push(d)
-        }
-      }
-      projected.sort()
-    }
+    for (const d of extended) if (!projected.includes(d) && !(monthOf(d) === curMonth && paidOcc.has(d))) projected.push(d)
+    projected.sort()
+    // Plan of the current month: every occurrence dated in it, paid or not.
+    const planned = around.filter((d) => monthOf(d) === curMonth)
+    for (const d of extended) if (monthOf(d) === curMonth && !planned.includes(d)) planned.push(d)
     for (const d of projected) {
       if (d < today) {
         warnings.push({
@@ -506,20 +607,23 @@ function runCore(
         })
       }
     }
-    if (projected.length === 0) continue
-    const pcMin = pcValue(bill.pcAmountMin, bill.amountMin, bill.currency)
-    const pcMax = pcValue(bill.pcAmountMax, bill.amountMax, bill.currency)
-    const base =
-      pcMin !== null && pcMax !== null
-        ? (pcMin + pcMax) / 2
-        : toPrimary((bill.amountMin + bill.amountMax) / 2, bill.currency)
+    let baseCache: { v: number | null } | undefined
+    const baseAmount = (): number | null => {
+      if (!baseCache) {
+        const pcMin = pcValue(bill.pcAmountMin, bill.amountMin, bill.currency)
+        const pcMax = pcValue(bill.pcAmountMax, bill.amountMax, bill.currency)
+        baseCache = {
+          v:
+            pcMin !== null && pcMax !== null
+              ? (pcMin + pcMax) / 2
+              : toPrimary((bill.amountMin + bill.amountMax) / 2, bill.currency),
+        }
+      }
+      return baseCache.v
+    }
     const adjs = adjustments.filter((a) => a.billId === bill.id)
-    const row = newRow(bill.id, bill.name, n)
-    row.currencies.add(bill.currency)
-    const monthly = new Array<number>(n).fill(0)
-    for (const date of projected) {
-      const idx = monthIndex(date)
-      if (idx < 0) continue
+    /** Price of one occurrence (adjustment winner, its schedule, or the bill's base amount). */
+    const price = (date: string): { v: number; opts: Parameters<typeof addToRow>[3] } | null => {
       let winner: BillAdjustmentItem | undefined
       for (const a of adjs) {
         if (a.from <= date && (a.until === undefined || date <= a.until) && (!winner || a.from >= winner.from)) winner = a
@@ -531,24 +635,42 @@ function runCore(
         const wAmount = entry?.amount ?? winner.amount
         const wRange = entry ? entry.range : winner.range
         const v = toPrimary(pickRange(wAmount, wRange, mode), cur)
-        if (v === null) continue
+        if (v === null) return null
         const f = factorOf(cur) ?? 0
-        addToRow(row, idx, v, {
-          date,
-          itemId: winner.id,
-          estimated: winner.status === 'estimated' || winner.provisional === true,
-          ...(wRange ? { range: { min: wRange.min * f, max: wRange.max * f } } : {}),
-          ...(entry ? { scheduleFrom: entry.from } : {}),
-        })
-        monthly[idx]! += v
-      } else {
-        if (base === null) continue
-        addToRow(row, idx, base, { date })
-        monthly[idx]! += base
+        return {
+          v,
+          opts: {
+            date,
+            itemId: winner.id,
+            estimated: winner.status === 'estimated' || winner.provisional === true,
+            ...(wRange ? { range: { min: wRange.min * f, max: wRange.max * f } } : {}),
+            ...(entry ? { scheduleFrom: entry.from } : {}),
+          },
+        }
       }
+      const base = baseAmount()
+      return base === null ? null : { v: base, opts: { date } }
+    }
+    const row = newRow(bill.id, bill.name, n)
+    row.currencies.add(bill.currency)
+    const monthly = new Array<number>(n).fill(0)
+    for (const date of projected) {
+      const idx = monthIndex(date)
+      if (idx < 0) continue
+      const p = price(date)
+      if (p === null) continue
+      addToRow(row, idx, p.v, p.opts)
+      monthly[idx]! += p.v
+    }
+    for (const date of planned) row.plan += price(date)?.v ?? 0
+    for (const tx of billActual.get(bill.id) ?? []) {
+      const v = txPrimary(tx)
+      if (v === null) continue
+      row.actual += v
+      counted.add(tx)
     }
     billMonthly.set(bill.id, monthly)
-    if (row.cells.some(Boolean)) billRows.push(row)
+    if (row.cells.some(Boolean) || row.plan !== 0 || row.actual !== 0) billRows.push(row)
   }
 
   // ── Payments ──
@@ -562,8 +684,40 @@ function runCore(
   const paymentRows = new Map<string, RowAcc>()
   const seriesDescriptions = new Map<string, Set<string>>()
   const needs = new Map<string, { accountId: string; month: string; amount: number; earliestDate: string }>()
+  // Rows that exist only because of plan/actual: sort key and descriptions taken from their items.
+  const planSortKey = new Map<string, string>()
+  const planDescriptions = new Map<string, Set<string>>()
+  const paymentRowFor = (p: PaymentItem): RowAcc => {
+    const key = p.series ? `series:${p.series.id}` : p.id
+    let row = paymentRows.get(key)
+    if (!row) {
+      row = newRow(key, p.series ? p.series.id : p.description, n)
+      paymentRows.set(key, row)
+    }
+    return row
+  }
   for (const p of payments) {
     checkAccount(p.sourceAccountId, p.id)
+    // Plan: items dated this month (any status) plus overdue unpaid ones rolled into it.
+    const inPlan = monthOf(p.date) === curMonth || (p.date < curStart && p.status !== 'paid')
+    // An overdue partial payment only plans what is still owed (its earlier payments are not this month's).
+    const paidBefore = p.date < curStart && p.status === 'partial' ? (p.paidAmount ?? 0) : 0
+    const planV = inPlan ? toPrimary(Math.max(0, pickRange(p.amount, p.range, mode) - paidBefore), p.currency) : null
+    // Actual: only linked withdrawals of this month (no fallback, so nothing is counted twice).
+    const actualV = linkedActual(p.paidJournals, 'withdrawal').amount
+    if (planV !== null || actualV !== 0) {
+      const row = paymentRowFor(p)
+      row.plan += planV ?? 0
+      row.actual += actualV
+      row.currencies.add(p.currency)
+      const sk = planSortKey.get(row.id)
+      if (!sk || p.date < sk) planSortKey.set(row.id, p.date)
+      if (p.series) {
+        const set = planDescriptions.get(row.id) ?? new Set<string>()
+        set.add(p.description)
+        planDescriptions.set(row.id, set)
+      }
+    }
     if (p.status === 'paid') continue
     let idx: number
     if (p.date >= today) {
@@ -582,12 +736,8 @@ function runCore(
     const f = factorOf(p.currency)
     const v = toPrimary(amt.main, p.currency)
     if (v === null || f === null) continue
-    const key = p.series ? `series:${p.series.id}` : p.id
-    let row = paymentRows.get(key)
-    if (!row) {
-      row = newRow(key, p.series ? p.series.id : p.description, n)
-      paymentRows.set(key, row)
-    }
+    const row = paymentRowFor(p)
+    const key = row.id
     row.sortKey = row.sortKey && row.sortKey < p.date ? row.sortKey : p.date
     row.currencies.add(p.currency)
     if (p.series) {
@@ -613,6 +763,8 @@ function runCore(
       }
     }
   }
+  // Series label from the pending items; rows with nothing pending use the items of their plan/actual.
+  for (const [key, descs] of planDescriptions) if (!seriesDescriptions.has(key)) seriesDescriptions.set(key, descs)
   for (const [key, descs] of seriesDescriptions) {
     const row = paymentRows.get(key)!
     if (descs.size === 1) row.label = [...descs][0]!
@@ -621,6 +773,7 @@ function runCore(
       if (common) row.label = common
     }
   }
+  for (const row of paymentRows.values()) if (!row.sortKey) row.sortKey = planSortKey.get(row.id) ?? ''
   const paymentRowList = [...paymentRows.values()].sort(
     (a, b) => a.sortKey.localeCompare(b.sortKey) || a.label.localeCompare(b.label),
   )
@@ -639,9 +792,23 @@ function runCore(
   let incomeOccurrencesCount = 0
   for (const inc of incomes) {
     checkAccount(inc.destinationAccountId, inc.id)
-    if (inc.status === 'paid') continue
     const row = newRow(inc.id, inc.description, n)
     row.currencies.add(inc.currency)
+    // Plan: occurrences dated this month (any status) plus an overdue unreceived one rolled into it.
+    if (inc.repeat) {
+      for (const d of incomeOccurrences(inc, curStart, curEnd)) {
+        const entry = scheduleEntryFor(inc.schedule, monthOf(d))
+        row.plan += toPrimary(entry?.amount ?? inc.amount, inc.currency) ?? 0
+      }
+    } else if (monthOf(inc.date) === curMonth || (inc.date < curStart && inc.status !== 'paid')) {
+      row.plan += toPrimary(inc.amount, inc.currency) ?? 0
+    }
+    // Actual: only linked deposits of this month (no fallback, so nothing is counted twice).
+    row.actual = linkedActual(inc.paidJournals, 'deposit').amount
+    if (inc.status === 'paid') {
+      if (row.plan !== 0 || row.actual !== 0) incomeRows.push(row)
+      continue
+    }
     const dates: { date: string; idx: number }[] = []
     if (!inc.repeat) {
       if (inc.date >= today) {
@@ -671,7 +838,7 @@ function runCore(
         ...(entry ? { scheduleFrom: entry.from } : {}),
       })
     }
-    if (row.cells.some(Boolean)) incomeRows.push(row)
+    if (row.cells.some(Boolean) || row.plan !== 0 || row.actual !== 0) incomeRows.push(row)
   }
   let incomeReference: number | null = null
   if (incomeOccurrencesCount === 0) {
@@ -693,6 +860,30 @@ function runCore(
     })
   }
 
+  // ── Current month: what no row counted ──
+  const otherOutflows = newRow('other-outflows', 'Other outflows', n)
+  const otherIncome = newRow('other-income', 'Other income', n)
+  for (const tx of curTx) {
+    if (tx.type === 'withdrawal') {
+      // Bills that got a row, variable spending and linked journals are already counted.
+      if (counted.has(tx)) continue
+      const v = txPrimary(tx)
+      if (v === null) continue
+      otherOutflows.actual += v
+      otherOutflows.currencies.add(tx.currency)
+    } else if (tx.type === 'deposit') {
+      // Same rule as incomeReference: deposits from debt accounts are not income.
+      if (tx.sourceType && DEBT_ACCOUNT_TYPES.includes(tx.sourceType)) continue
+      if (counted.has(tx)) continue
+      const v = txPrimary(tx)
+      if (v === null) continue
+      otherIncome.actual += v
+      otherIncome.currencies.add(tx.currency)
+    }
+  }
+  if (round2(otherOutflows.actual) !== 0) paymentRowList.push(otherOutflows)
+  if (round2(otherIncome.actual) !== 0) incomeRows.push(otherIncome)
+
   // ── Totals and balance ──
   const income = section(incomeRows, n)
   const variable = section(variableRows, n)
@@ -700,6 +891,13 @@ function runCore(
   const paymentsSec = section(paymentRowList, n)
   const outflow = months.map((_, i) => variable.raw[i]! + bills.raw[i]! + paymentsSec.raw[i]!)
   const net = months.map((_, i) => income.raw[i]! - outflow[i]!)
+  const planOutflow = variable.rawPlan + bills.rawPlan + paymentsSec.rawPlan
+  const actualOutflow = variable.rawActual + bills.rawActual + paymentsSec.rawActual
+  const currentMonth: CurrentMonth = {
+    month: curMonth,
+    plan: { income: round2(income.rawPlan), outflow: round2(planOutflow), net: round2(income.rawPlan - planOutflow) },
+    actual: { income: round2(income.rawActual), outflow: round2(actualOutflow), net: round2(income.rawActual - actualOutflow) },
+  }
   const excludedAccounts = new Set(config.excludedAccountIds)
   let startingBalance = 0
   for (const a of data.accounts) {
@@ -875,6 +1073,7 @@ function runCore(
     variable,
     bills,
     payments: paymentsSec,
+    currentMonth,
     outflow,
     net,
     balance,
@@ -953,6 +1152,7 @@ export function computeProjection(input: ComputeInput): ProjectionResult {
     accountNeeds: core.accountNeeds,
     incomeReference: core.incomeReference === null ? null : round2(core.incomeReference),
     categoryStats: core.categoryStats,
+    currentMonth: core.currentMonth,
     warnings,
     meta: {
       today,

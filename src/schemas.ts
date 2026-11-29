@@ -484,11 +484,33 @@ export interface Row {
   cells: (Cell | null)[]
   /** Original currency of the row, when all its sources share one. */
   currency?: string
+  /** Current month as planned (whole month, primary currency). Set on every row of income, variable, bills and payments. */
+  plan?: number
+  /** What really happened in Firefly in the current month up to today (primary currency). */
+  actual?: number
 }
 
 export interface Section {
   total: number[]
   rows: Row[]
+  /** Sum of the rows' `plan`. */
+  planTotal: number
+  /** Sum of the rows' `actual`. */
+  actualTotal: number
+}
+
+/** Plan vs actual totals of the current month (outflow = variable + bills + payments; net = income − outflow). */
+export interface CurrentMonthTotals {
+  income: number
+  outflow: number
+  net: number
+}
+
+export interface CurrentMonth {
+  /** `YYYY-MM`. */
+  month: string
+  plan: CurrentMonthTotals
+  actual: CurrentMonthTotals
 }
 
 export interface CategoryStat {
@@ -532,6 +554,8 @@ export interface ProjectionResult {
   accountNeeds: AccountNeed[]
   incomeReference: number | null
   categoryStats: CategoryStat[]
+  /** Current month: plan (whole month) and actual (up to today); index 0 of `values` is what is still pending. */
+  currentMonth: CurrentMonth
   warnings: Warning[]
   meta: {
     today: string

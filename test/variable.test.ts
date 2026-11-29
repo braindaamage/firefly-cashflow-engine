@@ -23,7 +23,7 @@ describe('variable spending', () => {
       tx({ date: '2026-07-10', amount: 300 }),
       tx({ date: '2026-09-10', amount: 300 }),
       tx({ date: '2026-10-10', amount: 600 }),
-      tx({ date: '2026-11-02', amount: 999 }), // current month: not history
+      tx({ date: '2026-11-02', amount: 999 }), // current month: not history (actual, overspent → pending 0)
     ]
     const r = run(txs)
     expect(r.meta.historyMonthsUsed).toBe(6)
@@ -31,8 +31,9 @@ describe('variable spending', () => {
     const stat = r.categoryStats.find((s) => s.category === 'Supermercado')!
     expect(stat).toEqual({ category: 'Supermercado', mode: 'average', mean: 300, median: 300, monthsWithData: 4 })
     const row = r.variable.rows[0]!
-    expect(row.values).toEqual([150, 300, 300, 300])
-    expect(r.variable.total).toEqual([150, 300, 300, 300])
+    expect(row.values).toEqual([0, 300, 300, 300])
+    expect([row.plan, row.actual]).toEqual([300, 999])
+    expect(r.variable.total).toEqual([0, 300, 300, 300])
   })
 
   it('median with an even count of months and zeros', () => {
@@ -99,11 +100,11 @@ describe('variable spending', () => {
     expect(r.variable.total).toEqual([0, 0, 0, 0])
   })
 
-  it('override replaces the value in the current month (× fraction) and future months', () => {
+  it('override replaces the value in the current month (whole month minus actual) and future months', () => {
     const txs = [tx({ date: '2026-05-03', amount: 600 })]
     const r = run(txs, [override({ id: 'o1', category: 'Supermercado', from: '2026-11', to: '2026-12', amount: 400 })])
     const row = r.variable.rows[0]!
-    expect(row.values).toEqual([200, 400, 100, 100])
+    expect(row.values).toEqual([400, 400, 100, 100])
     expect(row.cells[0]).toEqual({ manual: true, itemIds: ['o1'] })
     expect(row.cells[2]).toBeNull()
   })
@@ -132,7 +133,7 @@ describe('variable spending', () => {
         override({ id: 'o-b', category: 'Supermercado', from: '2027-01', to: '2027-01', amount: 0 }),
       ],
     )
-    expect(r.variable.rows[0]!.values).toEqual([100, 200, 0, 200])
+    expect(r.variable.rows[0]!.values).toEqual([200, 200, 0, 200])
   })
 
   it('uses pcAmount for foreign transactions and ignores those without rate', () => {
@@ -144,13 +145,13 @@ describe('variable spending', () => {
     expect(r.warnings.filter((w) => w.code === 'missingRate').map((w) => w.currency)).toEqual(['CLP'])
   })
 
-  it('last day of the month leaves nothing of variable spending in the current month', () => {
+  it('last day of the month: pending is plan − actual (no day fraction)', () => {
     const r = computeProjection({
       today: '2026-11-30',
       data: data({ transactions: [tx({ date: '2026-05-03', amount: 600 })] }),
       config: config({ horizonMonths: 1 }),
       items: [],
     })
-    expect(r.variable.total).toEqual([0, 100])
+    expect(r.variable.total).toEqual([100, 100])
   })
 })

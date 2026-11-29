@@ -168,9 +168,9 @@ describe('totals and balance', () => {
       config: config({ horizonMonths: 1, historyMonths: 3 }),
       items: [payment({ id: 'p', date: '2026-12-01', amount: 1.111 })],
     })
-    // variable mean 33.333… (Nov × 0.5 = 16.666…), bill 3.333, payment 1.111
-    expect(r.outflow).toEqual([20, 37.78])
-    expect(r.variable.total).toEqual([16.67, 33.33])
+    // variable mean 33.333… (Nov: plan − actual = 33.333…), bill 3.333, payment 1.111
+    expect(r.outflow).toEqual([36.67, 37.78])
+    expect(r.variable.total).toEqual([33.33, 33.33])
   })
 })
 

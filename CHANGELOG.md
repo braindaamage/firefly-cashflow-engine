@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.8
+
+- Plan frente a real del mes en curso: `Row.plan` y `Row.actual` (moneda primaria, redondeados) en todas las filas de ingresos, gasto variable, suscripciones y pagos; `Section.planTotal`/`Section.actualTotal`; y `ProjectionResult.currentMonth` (`month`, `plan` y `actual` con `income`, `outflow` = variable + suscripciones + pagos, y `net`). La primera columna de `values` sigue siendo lo pendiente del mes y es lo único que usa el saldo.
+- Plan: variable = importe del reemplazo que cubre el mes (con tramos) o la media si la categoría está en modo media, sin fracción del mes; suscripciones = todas las ocurrencias del mes (pagadas o no, también las de `extendsBill`) con el mismo precio que las proyectadas; pagos e ingresos = ítems fechados en el mes con cualquier estado (también `paid`) más los vencidos sin pagar que se arrastran al mes; los pagos con `range` según `rangeMode`.
+- Real: movimientos del mes hasta hoy. Variable con el mismo filtro que el histórico (incluye las categorías `subscriptionOnly` sin suscripción, con plan 0); suscripciones por `billId`; pagos e ingresos solo por `paidJournals` (sin respaldo con `amount`/`paidAmount`, para no contar dos veces). Cada movimiento cuenta una sola vez: lo vinculado a un ítem no entra en variable, un journal con `billId` se queda en la suscripción y un journal vinculado a dos ítems cuenta en el primero. Un pago `partial` vencido planifica solo lo que falta.
+- Filas sintéticas `other-outflows` («Other outflows», al final de pagos: retiros del mes que no cuenta ninguna otra fila, como categorías excluidas, destinos de deuda o suscripciones desconocidas o inactivas) y `other-income` («Other income», al final de ingresos: depósitos del mes no vinculados a ningún ingreso y que no vienen de una cuenta de deuda). Solo aparecen con importe distinto de 0; plan 0 y `values` a 0.
+- Una ocurrencia de `extendsBill` pagada este mes cuenta como pagada.
+- Pueden aparecer filas solo por plan/real (suscripción ya pagada, pago o ingreso `paid` del mes, categoría con gasto sin media), con `values` a 0 y celdas nulas.
+- **Cambia lo pendiente del gasto variable en el mes en curso**: ahora es `max(plan − real, 0)` en vez de media (o reemplazo) × fracción de días que quedan. Si se ha gastado más de lo previsto queda 0; el último día del mes queda lo que falte por gastar del plan. La celda de un reemplazo conserva su marca `manual` aunque lo pendiente sea 0.
+
 ## 0.1.7
 
 - `billAdjustment.extendsBill` (requiere `until`): proyecta las ocurrencias de la ventana `from`–`until` con la cadencia y el día de la suscripción aunque pase su `end_date` en Firefly; solo añade fechas posteriores al `end_date`. Un `extendsBill` sobre una suscripción sin `end_date` no añade nada. Caso real: Universidad Emily (7 cuotas) proyectada a los cursos 2027/28 y 2028/29 con un solo ítem.

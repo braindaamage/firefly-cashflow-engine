@@ -248,7 +248,7 @@ describe('schedule: review fixes', () => {
     )
   })
 
-  it('scales a stretch range of a non-primary bill and applies the current-month fraction to override stretches', () => {
+  it('scales a stretch range of a non-primary bill and uses the whole override stretch as current-month plan', () => {
     const r = computeProjection({
       today: '2026-11-29',
       data: data({
@@ -267,7 +267,8 @@ describe('schedule: review fixes', () => {
       items: [ovr({ from: '2026-11', to: '2026-12', amount: 10, schedule: [{ from: '2026-11', to: '2026-11', amount: 40 }] })],
     })
     const row = o.variable.rows.find((x) => x.id === 'Ocio')!
-    expect(row.values[0]).toBe(20)
+    expect(row.values[0]).toBe(40)
+    expect(row.plan).toBe(40)
     expect(row.values[1]).toBe(10)
   })
 })
