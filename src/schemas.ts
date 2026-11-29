@@ -201,7 +201,8 @@ export const ItemsDocSchema = z
   .object({
     version: z.literal(1),
     rev: z.number().int().nonnegative(),
-    updatedAt: z.string(),
+    // Firefly turns '' into null when storing a preference: accept both and normalise to ''.
+    updatedAt: z.string().nullable().optional().transform((v) => v ?? ''),
     items: z.array(ItemSchema),
   })
   .superRefine((doc, ctx) => {

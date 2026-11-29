@@ -178,3 +178,11 @@ describe('v0.1.1: null data', () => {
     expect(r.warnings.map((w) => w.code)).not.toContain('possiblyPaid')
   })
 })
+
+describe('v0.1.2: items doc with updatedAt null (Firefly stores "" as null)', () => {
+  it('parses null or missing updatedAt as an empty string', async () => {
+    const { ItemsDocSchema } = await import('../src/schemas.js')
+    expect(ItemsDocSchema.parse({ version: 1, rev: 0, updatedAt: null, items: [] }).updatedAt).toBe('')
+    expect(ItemsDocSchema.parse({ version: 1, rev: 3, items: [] }).updatedAt).toBe('')
+  })
+})

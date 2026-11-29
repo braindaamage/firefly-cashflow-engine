@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.2
+
+- `ItemsDocSchema` acepta `updatedAt` nulo o ausente (Firefly guarda `''` como `null` en las preferencias) y lo normaliza a `''`.
+
 ## 0.1.1
 
 - `fxOverrides` rule everything: for a currency with an override, Firefly's `pc_*` values are ignored and the original amount is converted with the override factor.

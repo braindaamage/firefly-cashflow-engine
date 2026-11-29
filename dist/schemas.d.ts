@@ -812,7 +812,7 @@ export type ItemKind = Item['kind'];
 export declare const ItemsDocSchema: z.ZodEffects<z.ZodObject<{
     version: z.ZodLiteral<1>;
     rev: z.ZodNumber;
-    updatedAt: z.ZodString;
+    updatedAt: z.ZodEffects<z.ZodOptional<z.ZodNullable<z.ZodString>>, string, string | null | undefined>;
     items: z.ZodArray<z.ZodEffects<z.ZodDiscriminatedUnion<"kind", [z.ZodObject<{
         kind: z.ZodLiteral<"payment">;
         status: z.ZodEnum<["estimated", "fixed", "partial", "paid"]>;
@@ -1349,7 +1349,6 @@ export declare const ItemsDocSchema: z.ZodEffects<z.ZodObject<{
     })[];
 }, {
     version: 1;
-    updatedAt: string;
     rev: number;
     items: ({
         status: "estimated" | "fixed" | "partial" | "paid";
@@ -1431,6 +1430,7 @@ export declare const ItemsDocSchema: z.ZodEffects<z.ZodObject<{
         until?: string | undefined;
         provisional?: boolean | undefined;
     })[];
+    updatedAt?: string | null | undefined;
 }>, {
     version: 1;
     updatedAt: string;
@@ -1517,7 +1517,6 @@ export declare const ItemsDocSchema: z.ZodEffects<z.ZodObject<{
     })[];
 }, {
     version: 1;
-    updatedAt: string;
     rev: number;
     items: ({
         status: "estimated" | "fixed" | "partial" | "paid";
@@ -1599,6 +1598,7 @@ export declare const ItemsDocSchema: z.ZodEffects<z.ZodObject<{
         until?: string | undefined;
         provisional?: boolean | undefined;
     })[];
+    updatedAt?: string | null | undefined;
 }>;
 export type ItemsDoc = {
     version: 1;
