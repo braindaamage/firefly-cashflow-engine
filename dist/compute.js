@@ -1,4 +1,4 @@
-import { addDays, addMonthsClamped, addMonthsToMonth, dayDiff, daysInMonth, firstDayOfMonth, lastDayOfMonth, monthDiff, monthOf, parseDate, } from './dates.js';
+import { addDays, addMonthsClamped, addMonthsToMonth, dayDiff, daysInMonth, firstDayOfMonth, isValidDate, lastDayOfMonth, monthDiff, monthOf, parseDate, } from './dates.js';
 import { DEBT_ACCOUNT_TYPES, PAYOFF_EPSILON, POSSIBLY_PAID_DAYS, POSSIBLY_PAID_TOLERANCE, UNCATEGORIZED, } from './schemas.js';
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 /** Rounds to 2 decimals (half away from zero), normalising −0 to 0. */
@@ -78,6 +78,21 @@ export function billOccurrences(bill, from, to) {
         }
     }
     return out;
+}
+/** Days after which a Firefly exchange rate raises `staleRate`. */
+const STALE_RATE_DAYS = 10;
+/**
+ * Occurrences of a bill from the one before the current month (if any) to the
+ * one after it, plus everything up to `horizonEnd`. Bounded by the bill's own
+ * start and end dates.
+ */
+function billOccurrencesAround(bill, curMonth, horizonEnd) {
+    const every = Math.max(0, Math.floor(bill.skip || 0)) + 1;
+    const span = 12 * every + 1;
+    const from = firstDayOfMonth(addMonthsToMonth(curMonth, -span));
+    const afterMonth = lastDayOfMonth(addMonthsToMonth(curMonth, span));
+    const to = afterMonth > horizonEnd ? afterMonth : horizonEnd;
+    return billOccurrences(bill, from, to);
 }
 /** Occurrences of a repeating income from `date` every 1/3/12 months up to `to` (inclusive). */
 export function incomeOccurrences(item, from, to) {
@@ -177,7 +192,28 @@ function runCore(today, data, config, items, horizonMonths, mode) {
         rates[code] = { factor, date: null, source: 'override' };
     }
     const missing = new Set(data.missingRates.filter((c) => !rates[c] && c !== primary));
-    const factorOf = (currency) => currency === primary ? 1 : (rates[currency]?.factor ?? null);
+    const usedRates = new Set();
+    const factorOf = (currency) => {
+        if (currency === primary)
+            return 1;
+        const f = rates[currency]?.factor ?? null;
+        if (f !== null)
+            usedRates.add(currency);
+        return f;
+    };
+    const overridden = new Set(Object.keys(config.fxOverrides ?? {}).filter((c) => c !== primary));
+    /**
+     * Amount in the primary currency that Firefly precomputed (`pc_*`), or null
+     * when it must not be trusted: currency with an `fxOverrides` entry, or a
+     * 0 next to a non-zero original amount.
+     */
+    const pcValue = (pc, original, currency) => {
+        if (pc === null || pc === undefined || overridden.has(currency))
+            return null;
+        if (pc === 0 && original !== 0)
+            return null;
+        return pc;
+    };
     const toPrimary = (amount, currency) => {
         const f = factorOf(currency);
         if (f === null) {
@@ -236,7 +272,7 @@ function runCore(today, data, config, items, horizonMonths, mode) {
         const hi = historyIdx.get(monthOf(tx.date));
         if (hi === undefined)
             continue;
-        const amount = tx.pcAmount ?? toPrimary(tx.amount, tx.currency);
+        const amount = pcValue(tx.pcAmount, tx.amount, tx.currency) ?? toPrimary(tx.amount, tx.currency);
         if (amount === null)
             continue;
         const cat = tx.category ?? UNCATEGORIZED;
@@ -316,14 +352,37 @@ function runCore(today, data, config, items, horizonMonths, mode) {
     for (const bill of data.bills) {
         if (!bill.active)
             continue;
-        const occ = billOccurrences(bill, firstDayOfMonth(curMonth), horizonEnd);
-        const inCurrent = occ.filter((d) => monthOf(d) === curMonth).length;
-        const discounted = Math.min(inCurrent, bill.paidDatesThisMonth.length);
-        const projected = occ.slice(discounted).filter((d) => d > today);
+        if (!isValidDate(bill.startDate)) {
+            warnings.push({
+                code: 'invalidBill',
+                itemId: bill.id,
+                message: `Bill ${bill.name} (${bill.id}) has no valid start date: ignored`,
+            });
+            continue;
+        }
+        const curStart = firstDayOfMonth(curMonth);
+        const around = billOccurrencesAround(bill, curMonth, horizonEnd);
+        const paidOcc = new Set();
+        for (const paid of bill.paidDatesThisMonth) {
+            let best = null;
+            let bestDist = Infinity;
+            for (const d of around) {
+                const dist = Math.abs(dayDiff(d, paid));
+                if (dist < bestDist) {
+                    best = d;
+                    bestDist = dist;
+                }
+            }
+            if (best !== null)
+                paidOcc.add(best);
+        }
+        const projected = around.filter((d) => d >= curStart && d <= horizonEnd && d >= today && !(monthOf(d) === curMonth && paidOcc.has(d)));
         if (projected.length === 0)
             continue;
-        const base = bill.pcAmountMin !== null && bill.pcAmountMax !== null
-            ? (bill.pcAmountMin + bill.pcAmountMax) / 2
+        const pcMin = pcValue(bill.pcAmountMin, bill.amountMin, bill.currency);
+        const pcMax = pcValue(bill.pcAmountMax, bill.amountMax, bill.currency);
+        const base = pcMin !== null && pcMax !== null
+            ? (pcMin + pcMax) / 2
             : toPrimary((bill.amountMin + bill.amountMax) / 2, bill.currency);
         const adjs = adjustments.filter((a) => a.billId === bill.id);
         const row = newRow(bill.id, bill.name, n);
@@ -495,7 +554,7 @@ function runCore(today, data, config, items, horizonMonths, mode) {
                     continue;
                 if (tx.sourceType && DEBT_ACCOUNT_TYPES.includes(tx.sourceType))
                     continue;
-                total += tx.pcAmount ?? toPrimary(tx.amount, tx.currency) ?? 0;
+                total += pcValue(tx.pcAmount, tx.amount, tx.currency) ?? toPrimary(tx.amount, tx.currency) ?? 0;
             }
             incomeReference = total / historyMonthsUsed;
         }
@@ -518,7 +577,7 @@ function runCore(today, data, config, items, horizonMonths, mode) {
     for (const a of data.accounts) {
         if (a.type !== 'asset' || !a.active || excludedAccounts.has(a.id))
             continue;
-        startingBalance += a.pcCurrentBalance ?? toPrimary(a.currentBalance, a.currency) ?? 0;
+        startingBalance += pcValue(a.pcCurrentBalance, a.currentBalance, a.currency) ?? toPrimary(a.currentBalance, a.currency) ?? 0;
     }
     const balance = [];
     let running = startingBalance;
@@ -540,7 +599,8 @@ function runCore(today, data, config, items, horizonMonths, mode) {
             });
             continue;
         }
-        const start = liability.pcCurrentBalance ?? toPrimary(liability.currentBalance, liability.currency);
+        const start = pcValue(liability.pcCurrentBalance, liability.currentBalance, liability.currency) ??
+            toPrimary(liability.currentBalance, liability.currency);
         if (start === null)
             continue;
         const monthly = billMonthly.get(bill.id) ?? new Array(n).fill(0);
@@ -595,7 +655,8 @@ function runCore(today, data, config, items, horizonMonths, mode) {
     for (const i of items)
         if ('paidJournals' in i && i.paidJournals)
             for (const j of i.paidJournals)
-                usedJournals.add(j);
+                if (j)
+                    usedJournals.add(j);
     const windowEnd = addDays(today, POSSIBLY_PAID_DAYS);
     for (const p of payments) {
         if (p.status === 'paid' || p.date > windowEnd)
@@ -604,7 +665,7 @@ function runCore(today, data, config, items, horizonMonths, mode) {
         const targetPrimary = factorOf(p.currency) === null ? null : target * factorOf(p.currency);
         let best = null;
         for (const tx of data.transactions) {
-            if (tx.type !== 'withdrawal' || usedJournals.has(tx.journalId))
+            if (tx.type !== 'withdrawal' || !tx.journalId || usedJournals.has(tx.journalId))
                 continue;
             if (p.category && tx.category !== p.category)
                 continue;
@@ -619,7 +680,7 @@ function runCore(today, data, config, items, horizonMonths, mode) {
             }
             else {
                 const f = factorOf(tx.currency);
-                const txPrimary = tx.pcAmount ?? (f === null ? null : tx.amount * f);
+                const txPrimary = pcValue(tx.pcAmount, tx.amount, tx.currency) ?? (f === null ? null : tx.amount * f);
                 if (txPrimary === null || targetPrimary === null || targetPrimary === 0)
                     continue;
                 diff = Math.abs(txPrimary - targetPrimary) / targetPrimary;
@@ -638,6 +699,17 @@ function runCore(today, data, config, items, horizonMonths, mode) {
                 itemId: p.id,
                 journalId: best.journalId,
                 message: `Payment "${p.description}" (${p.date}) may already be paid by transaction ${best.journalId} on ${best.date}`,
+            });
+        }
+    }
+    // ── staleRate ──
+    for (const code of [...usedRates].sort()) {
+        const r = rates[code];
+        if (r?.source === 'firefly' && r.date && dayDiff(r.date, today) > STALE_RATE_DAYS) {
+            warnings.push({
+                code: 'staleRate',
+                currency: code,
+                message: `Exchange rate for ${code} → ${primary} is from ${r.date}, more than ${STALE_RATE_DAYS} days old`,
             });
         }
     }

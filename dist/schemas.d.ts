@@ -1786,14 +1786,14 @@ export interface ProjectionData {
         to: string;
     };
 }
-export type WarningCode = 'overdue' | 'overdueIncome' | 'possiblyPaid' | 'negativeBalance' | 'negativeBalanceAtMax' | 'noIncome' | 'noHistory' | 'missingRate' | 'unknownBill' | 'unknownAccount';
+export type WarningCode = 'overdue' | 'overdueIncome' | 'possiblyPaid' | 'negativeBalance' | 'negativeBalanceAtMax' | 'noIncome' | 'noHistory' | 'missingRate' | 'unknownBill' | 'unknownAccount' | 'invalidBill' | 'staleRate';
 export interface Warning {
     code: WarningCode;
     month?: string;
     itemId?: string;
     /** possiblyPaid: candidate journal. */
     journalId?: string;
-    /** missingRate: currency without factor. */
+    /** missingRate / staleRate: affected currency. */
     currency?: string;
     /** negativeBalance / negativeBalanceAtMax: balance at the end of `month`. */
     amount?: number;

@@ -15,6 +15,7 @@ import type {
   CashflowConfig,
   CurrencyInfo,
   HistoryTransaction,
+  Item,
   ItemsDoc,
   ProjectionData,
   RateUsed,
@@ -308,6 +309,13 @@ function num(v: string | number | null | undefined): number | null {
   return Number.isFinite(n) ? n : null
 }
 
+/** Firefly `pc_*` value: a 0 next to a non-zero original amount means "not converted", so it is null. */
+function pcNum(pc: string | number | null | undefined, original: number): number | null {
+  const v = num(pc)
+  if (v === null) return null
+  return v === 0 && original !== 0 ? null : v
+}
+
 function str(v: string | number | null | undefined): string | null {
   return v === null || v === undefined || v === '' ? null : String(v)
 }
@@ -322,7 +330,7 @@ export function mapAccount(raw: AccountRaw, type: 'asset' | 'liabilities', prima
     active: a.active ?? true,
     currentBalance: num(a.current_balance) ?? 0,
     currency: a.currency_code ?? primary,
-    pcCurrentBalance: num(a.pc_current_balance),
+    pcCurrentBalance: pcNum(a.pc_current_balance, num(a.current_balance) ?? 0),
     liabilityType: a.liability_type ?? null,
   }
 }
@@ -336,8 +344,8 @@ export function mapBill(raw: BillRaw, primary: string): BillInput {
     currency: a.currency_code ?? primary,
     amountMin: num(a.amount_min) ?? 0,
     amountMax: num(a.amount_max) ?? 0,
-    pcAmountMin: num(a.pc_amount_min),
-    pcAmountMax: num(a.pc_amount_max),
+    pcAmountMin: pcNum(a.pc_amount_min, num(a.amount_min) ?? 0),
+    pcAmountMax: pcNum(a.pc_amount_max, num(a.amount_max) ?? 0),
     startDate: toDateOnly(a.date ?? ''),
     repeatFreq: a.repeat_freq ?? 'monthly',
     skip: num(a.skip) ?? 0,
@@ -360,7 +368,7 @@ export function flattenTransactions(groups: TransactionGroupRaw[], primary: stri
         date: toDateOnly(s.date),
         amount: Math.abs(num(s.amount) ?? 0),
         currency: s.currency_code ?? primary,
-        pcAmount: num(s.pc_amount) === null ? null : Math.abs(num(s.pc_amount)!),
+        pcAmount: pcNum(s.pc_amount, num(s.amount) ?? 0) === null ? null : Math.abs(pcNum(s.pc_amount, num(s.amount) ?? 0)!),
         category: s.category_name ?? null,
         billId: str(s.bill_id),
         sourceId: str(s.source_id),
@@ -384,6 +392,11 @@ export interface LoadOptions {
   today?: string
   /** Configuration to use instead of the stored `costExplorer.cashflow` preference. */
   config?: CashflowConfig
+  /**
+   * Scenario items (not stored). Only used to discover the currencies whose
+   * exchange rate must be loaded; they are not added to the result.
+   */
+  extraItems?: Item[]
 }
 
 function localToday(): string {
@@ -396,16 +409,16 @@ async function fetchLatestRate(
   primary: string,
   code: string,
 ): Promise<{ factor: number; date: string } | null> {
-  let res: Paginated<ExchangeRateRaw>
+  let rows: ExchangeRateRaw[]
   try {
-    res = await client.get<Paginated<ExchangeRateRaw>>(
-      `/exchange-rates/${encodeURIComponent(primary)}/${encodeURIComponent(code)}?limit=50&page=1`,
+    rows = await client.getAll<ExchangeRateRaw>(
+      `/exchange-rates/${encodeURIComponent(primary)}/${encodeURIComponent(code)}`,
     )
   } catch (err) {
     if (err instanceof FireflyApiError && err.status === 404) return null
     throw err
   }
-  const valid = (res.data ?? []).filter((r) => {
+  const valid = rows.filter((r) => {
     const rate = num(r.attributes.rate)
     return rate !== null && rate > 0
   })
@@ -455,7 +468,7 @@ export async function loadProjectionData(options: LoadOptions): Promise<Projecti
   const needed = new Set<string>()
   for (const a of accounts) needed.add(a.currency)
   for (const b of billInputs) needed.add(b.currency)
-  for (const i of itemsDoc.items) if (i.currency) needed.add(i.currency)
+  for (const i of [...itemsDoc.items, ...(options.extraItems ?? [])]) if (i.currency) needed.add(i.currency)
   for (const t of transactions) if (t.pcAmount === null) needed.add(t.currency)
   needed.delete(primary)
 

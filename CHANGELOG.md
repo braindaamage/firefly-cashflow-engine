@@ -1,0 +1,15 @@
+# Changelog
+
+## 0.1.1
+
+- `fxOverrides` rule everything: for a currency with an override, Firefly's `pc_*` values are ignored and the original amount is converted with the override factor.
+- Subscriptions paid in the current month: each payment is assigned to the nearest due date (tie: the earlier one); a current-month occurrence with a payment assigned counts as paid. A late payment of last month's receipt no longer cancels this month's.
+- A subscription due today and not paid is projected (`>= today`, like payments).
+- `pc_*` equal to 0 with a non-zero original amount is treated as null (converted with the rate).
+- Exchange rates: all pages are read and the most recent is kept. New warning `staleRate` when the Firefly rate used is more than 10 days older than `today`.
+- `loadProjectionData` accepts `extraItems?: Item[]` to discover currencies for scenarios.
+- Null data: a subscription with a null or invalid `date` is ignored with the new warning `invalidBill` (no throw); transactions with an empty `journalId` are not used in `possiblyPaid` or `usedJournals`.
+
+## 0.1.0
+
+- First release: monthly cash-flow projection (`computeProjection`), data loading from Firefly III (`loadProjectionData`), items and configuration storage in preferences, items operations and export.

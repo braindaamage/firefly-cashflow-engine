@@ -5,6 +5,7 @@ import {
   dayDiff,
   daysInMonth,
   firstDayOfMonth,
+  isValidDate,
   lastDayOfMonth,
   monthDiff,
   monthOf,
@@ -128,6 +129,23 @@ export function billOccurrences(
     }
   }
   return out
+}
+
+/** Days after which a Firefly exchange rate raises `staleRate`. */
+const STALE_RATE_DAYS = 10
+
+/**
+ * Occurrences of a bill from the one before the current month (if any) to the
+ * one after it, plus everything up to `horizonEnd`. Bounded by the bill's own
+ * start and end dates.
+ */
+function billOccurrencesAround(bill: BillInput, curMonth: string, horizonEnd: string): string[] {
+  const every = Math.max(0, Math.floor(bill.skip || 0)) + 1
+  const span = 12 * every + 1
+  const from = firstDayOfMonth(addMonthsToMonth(curMonth, -span))
+  const afterMonth = lastDayOfMonth(addMonthsToMonth(curMonth, span))
+  const to = afterMonth > horizonEnd ? afterMonth : horizonEnd
+  return billOccurrences(bill, from, to)
 }
 
 /** Occurrences of a repeating income from `date` every 1/3/12 months up to `to` (inclusive). */
@@ -273,8 +291,24 @@ function runCore(
     rates[code] = { factor, date: null, source: 'override' }
   }
   const missing = new Set<string>(data.missingRates.filter((c) => !rates[c] && c !== primary))
-  const factorOf = (currency: string): number | null =>
-    currency === primary ? 1 : (rates[currency]?.factor ?? null)
+  const usedRates = new Set<string>()
+  const factorOf = (currency: string): number | null => {
+    if (currency === primary) return 1
+    const f = rates[currency]?.factor ?? null
+    if (f !== null) usedRates.add(currency)
+    return f
+  }
+  const overridden = new Set(Object.keys(config.fxOverrides ?? {}).filter((c) => c !== primary))
+  /**
+   * Amount in the primary currency that Firefly precomputed (`pc_*`), or null
+   * when it must not be trusted: currency with an `fxOverrides` entry, or a
+   * 0 next to a non-zero original amount.
+   */
+  const pcValue = (pc: number | null | undefined, original: number, currency: string): number | null => {
+    if (pc === null || pc === undefined || overridden.has(currency)) return null
+    if (pc === 0 && original !== 0) return null
+    return pc
+  }
   const toPrimary = (amount: number, currency: string): number | null => {
     const f = factorOf(currency)
     if (f === null) {
@@ -332,7 +366,7 @@ function runCore(
     if (tx.destinationType && DEBT_ACCOUNT_TYPES.includes(tx.destinationType)) continue
     const hi = historyIdx.get(monthOf(tx.date))
     if (hi === undefined) continue
-    const amount = tx.pcAmount ?? toPrimary(tx.amount, tx.currency)
+    const amount = pcValue(tx.pcAmount, tx.amount, tx.currency) ?? toPrimary(tx.amount, tx.currency)
     if (amount === null) continue
     const cat = tx.category ?? UNCATEGORIZED
     let entry = catTotals.get(cat)
@@ -405,14 +439,38 @@ function runCore(
   const billRows: RowAcc[] = []
   for (const bill of data.bills) {
     if (!bill.active) continue
-    const occ = billOccurrences(bill, firstDayOfMonth(curMonth), horizonEnd)
-    const inCurrent = occ.filter((d) => monthOf(d) === curMonth).length
-    const discounted = Math.min(inCurrent, bill.paidDatesThisMonth.length)
-    const projected = occ.slice(discounted).filter((d) => d > today)
+    if (!isValidDate(bill.startDate)) {
+      warnings.push({
+        code: 'invalidBill',
+        itemId: bill.id,
+        message: `Bill ${bill.name} (${bill.id}) has no valid start date: ignored`,
+      })
+      continue
+    }
+    const curStart = firstDayOfMonth(curMonth)
+    const around = billOccurrencesAround(bill, curMonth, horizonEnd)
+    const paidOcc = new Set<string>()
+    for (const paid of bill.paidDatesThisMonth) {
+      let best: string | null = null
+      let bestDist = Infinity
+      for (const d of around) {
+        const dist = Math.abs(dayDiff(d, paid))
+        if (dist < bestDist) {
+          best = d
+          bestDist = dist
+        }
+      }
+      if (best !== null) paidOcc.add(best)
+    }
+    const projected = around.filter(
+      (d) => d >= curStart && d <= horizonEnd && d >= today && !(monthOf(d) === curMonth && paidOcc.has(d)),
+    )
     if (projected.length === 0) continue
+    const pcMin = pcValue(bill.pcAmountMin, bill.amountMin, bill.currency)
+    const pcMax = pcValue(bill.pcAmountMax, bill.amountMax, bill.currency)
     const base =
-      bill.pcAmountMin !== null && bill.pcAmountMax !== null
-        ? (bill.pcAmountMin + bill.pcAmountMax) / 2
+      pcMin !== null && pcMax !== null
+        ? (pcMin + pcMax) / 2
         : toPrimary((bill.amountMin + bill.amountMax) / 2, bill.currency)
     const adjs = adjustments.filter((a) => a.billId === bill.id)
     const row = newRow(bill.id, bill.name, n)
@@ -566,7 +624,7 @@ function runCore(
       for (const tx of data.transactions) {
         if (tx.type !== 'deposit' || !historyIdx.has(monthOf(tx.date))) continue
         if (tx.sourceType && DEBT_ACCOUNT_TYPES.includes(tx.sourceType)) continue
-        total += tx.pcAmount ?? toPrimary(tx.amount, tx.currency) ?? 0
+        total += pcValue(tx.pcAmount, tx.amount, tx.currency) ?? toPrimary(tx.amount, tx.currency) ?? 0
       }
       incomeReference = total / historyMonthsUsed
     }
@@ -590,7 +648,7 @@ function runCore(
   let startingBalance = 0
   for (const a of data.accounts) {
     if (a.type !== 'asset' || !a.active || excludedAccounts.has(a.id)) continue
-    startingBalance += a.pcCurrentBalance ?? toPrimary(a.currentBalance, a.currency) ?? 0
+    startingBalance += pcValue(a.pcCurrentBalance, a.currentBalance, a.currency) ?? toPrimary(a.currentBalance, a.currency) ?? 0
   }
   const balance: number[] = []
   let running = startingBalance
@@ -612,7 +670,9 @@ function runCore(
       })
       continue
     }
-    const start = liability.pcCurrentBalance ?? toPrimary(liability.currentBalance, liability.currency)
+    const start =
+      pcValue(liability.pcCurrentBalance, liability.currentBalance, liability.currency) ??
+      toPrimary(liability.currentBalance, liability.currency)
     if (start === null) continue
     const monthly = billMonthly.get(bill.id) ?? new Array<number>(n).fill(0)
     let rem = Math.abs(start)
@@ -661,7 +721,7 @@ function runCore(
 
   // ── possiblyPaid ──
   const usedJournals = new Set<string>()
-  for (const i of items) if ('paidJournals' in i && i.paidJournals) for (const j of i.paidJournals) usedJournals.add(j)
+  for (const i of items) if ('paidJournals' in i && i.paidJournals) for (const j of i.paidJournals) if (j) usedJournals.add(j)
   const windowEnd = addDays(today, POSSIBLY_PAID_DAYS)
   for (const p of payments) {
     if (p.status === 'paid' || p.date > windowEnd) continue
@@ -669,7 +729,7 @@ function runCore(
     const targetPrimary = factorOf(p.currency) === null ? null : target * factorOf(p.currency)!
     let best: { journalId: string; date: string; days: number; diff: number } | null = null
     for (const tx of data.transactions) {
-      if (tx.type !== 'withdrawal' || usedJournals.has(tx.journalId)) continue
+      if (tx.type !== 'withdrawal' || !tx.journalId || usedJournals.has(tx.journalId)) continue
       if (p.category && tx.category !== p.category) continue
       if (p.sourceAccountId && tx.sourceId !== p.sourceAccountId) continue
       const days = Math.abs(dayDiff(p.date, tx.date))
@@ -679,7 +739,7 @@ function runCore(
         diff = Math.abs(tx.amount - target) / target
       } else {
         const f = factorOf(tx.currency)
-        const txPrimary = tx.pcAmount ?? (f === null ? null : tx.amount * f)
+        const txPrimary = pcValue(tx.pcAmount, tx.amount, tx.currency) ?? (f === null ? null : tx.amount * f)
         if (txPrimary === null || targetPrimary === null || targetPrimary === 0) continue
         diff = Math.abs(txPrimary - targetPrimary) / targetPrimary
       }
@@ -696,6 +756,18 @@ function runCore(
         itemId: p.id,
         journalId: best.journalId,
         message: `Payment "${p.description}" (${p.date}) may already be paid by transaction ${best.journalId} on ${best.date}`,
+      })
+    }
+  }
+
+  // ── staleRate ──
+  for (const code of [...usedRates].sort()) {
+    const r = rates[code]
+    if (r?.source === 'firefly' && r.date && dayDiff(r.date, today) > STALE_RATE_DAYS) {
+      warnings.push({
+        code: 'staleRate',
+        currency: code,
+        message: `Exchange rate for ${code} → ${primary} is from ${r.date}, more than ${STALE_RATE_DAYS} days old`,
       })
     }
   }

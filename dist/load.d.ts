@@ -1,4 +1,4 @@
-import type { AccountInput, BillInput, CashflowConfig, HistoryTransaction, ItemsDoc, ProjectionData } from './schemas.js';
+import type { AccountInput, BillInput, CashflowConfig, HistoryTransaction, Item, ItemsDoc, ProjectionData } from './schemas.js';
 /** Minimal response shape used by the engine (compatible with the WHATWG `Response`). */
 export interface FetchResponseLike {
     ok: boolean;
@@ -123,6 +123,11 @@ export interface LoadOptions {
     today?: string;
     /** Configuration to use instead of the stored `costExplorer.cashflow` preference. */
     config?: CashflowConfig;
+    /**
+     * Scenario items (not stored). Only used to discover the currencies whose
+     * exchange rate must be loaded; they are not added to the result.
+     */
+    extraItems?: Item[];
 }
 /** Loads everything `computeProjection` needs from the Firefly III API. */
 export declare function loadProjectionData(options: LoadOptions): Promise<ProjectionData>;

@@ -351,6 +351,8 @@ export type WarningCode =
   | 'missingRate'
   | 'unknownBill'
   | 'unknownAccount'
+  | 'invalidBill'
+  | 'staleRate'
 
 export interface Warning {
   code: WarningCode
@@ -358,7 +360,7 @@ export interface Warning {
   itemId?: string
   /** possiblyPaid: candidate journal. */
   journalId?: string
-  /** missingRate: currency without factor. */
+  /** missingRate / staleRate: affected currency. */
   currency?: string
   /** negativeBalance / negativeBalanceAtMax: balance at the end of `month`. */
   amount?: number

@@ -49,7 +49,7 @@ await writeItems(client, next, doc.rev) // throws RevConflictError if someone el
 | Export | Description |
 |---|---|
 | `computeProjection(input: ComputeInput): ProjectionResult` | Pure projection. `input = { today, data, config, items, scenarioItems?, horizonMonths?, rangeMode? }`. |
-| `loadProjectionData(opts: LoadOptions): Promise<ProjectionData>` | Loads everything from Firefly. `opts = { baseUrl, token, fetch?, today?, config? }`. |
+| `loadProjectionData(opts: LoadOptions): Promise<ProjectionData>` | Loads everything from Firefly. `opts = { baseUrl, token, fetch?, today?, config?, extraItems? }`. `extraItems` (e.g. scenario items) is used only to discover which currencies need an exchange rate; it is not added to the result. |
 | `createFireflyClient({ baseUrl, token, fetch? }): FireflyClient` | Minimal Firefly API client (`get`, `getAll` with `limit=500`, `put`, `post`). |
 | `readItems(client): Promise<ItemsDoc>` | Reads `costExplorer.projectionItems` (empty doc at rev 0 if missing). |
 | `writeItems(client, doc, expectedRev, { now? }?): Promise<ItemsDoc>` | Saves with `rev + 1`; `RevConflictError`, `DocumentTooLargeError` (> 60 000 bytes), `InvalidDocumentError`. |

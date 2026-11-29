@@ -63,7 +63,7 @@ Llama a la API de Firefly (`/api/v1`, cabeceras `Authorization: Bearer`, `Accept
 - `GET /accounts?type=asset` y `GET /accounts?type=liabilities` → `AccountInput`: `id, name, type ('asset'|'liabilities'), role (attributes.account_role ?? null), active, currentBalance, currency, pcCurrentBalance (pc_current_balance ?? null), liabilityType`.
 - `GET /bills?start=<1.º del mes actual>&end=<último día del mes actual>` → `BillInput`: `id, name, active, currency, amountMin, amountMax, pcAmountMin, pcAmountMax, startDate (attributes.date[0:10]), repeatFreq, skip, endDate, extensionDate, paidDatesThisMonth (paid_dates[].date[0:10])`.
 - `GET /transactions?type=withdrawal&start=<1.º del mes inicio historia>&end=<hoy>` y lo mismo con `type=deposit` → aplanar los splits (`attributes.transactions[]`) a `HistoryTransaction`: `journalId (transaction_journal_id), groupId, type, date[0:10], amount (positivo), currency, pcAmount (pc_amount ?? null), category (category_name ?? null), billId (bill_id ?? null), sourceId, sourceType, destinationId, destinationType, description`.
-- Tipos de cambio: para cada moneda distinta de la primaria que aparezca en cuentas, suscripciones o entradas, `GET /exchange-rates/{PRIMARY}/{CODE}?limit=50&page=1`, el más reciente por `attributes.date`; `rate` = unidades de CODE por 1 PRIMARY → factor a primaria = `1/rate`. `fxOverrides` manda sobre lo de Firefly. Sin tasa → la moneda queda sin factor (aviso `missingRate`).
+- Tipos de cambio: para cada moneda distinta de la primaria que aparezca en cuentas, suscripciones o entradas, `GET /exchange-rates/{PRIMARY}/{CODE}` (paginado), todas las páginas (`getAll`), el más reciente por `attributes.date`; `rate` = unidades de CODE por 1 PRIMARY → factor a primaria = `1/rate`. `fxOverrides` manda sobre lo de Firefly. `LoadOptions.extraItems` (escenarios) solo sirve para descubrir monedas a cargar. Sin tasa → la moneda queda sin factor (aviso `missingRate`).
 - Preferencias `costExplorer.projectionItems` y `costExplorer.cashflow`.
 
 Devuelve todo junto con `ratesUsed: {CODE: {factor, date, source: 'firefly'|'override'}}`. La historia empieza el 1.º del mes `today − historyMonths` (meses completos) y llega hasta hoy (el mes en curso sirve para «posiblemente pagado»).
@@ -82,7 +82,7 @@ Función pura y determinista. Todos los importes de salida en moneda primaria, r
 `months[0]` = mes de `today` (parcial, «resto del mes»), después `horizonMonths` meses completos: con horizonte 12, 13 columnas (mes en curso + 12). `remainingFraction = (díasDelMes − díaDeHoy) / díasDelMes` (hoy ya cuenta como gastado).
 
 ### 3.2 Conversión
-`toPrimary(amount, currency)`: si es la primaria, tal cual; si hay factor, `amount × factor`; si no, se ignora y aviso `missingRate`. Para movimientos usar `pcAmount` si no es null.
+`toPrimary(amount, currency)`: si es la primaria, tal cual; si hay factor, `amount × factor`; si no, se ignora y aviso `missingRate`. Para movimientos usar `pcAmount` si no es null. Los `pc_*` de Firefly (movimientos, saldos, importes de suscripción) no se usan cuando la moneda tiene `fxOverrides` (se convierte el importe original con el factor del override) ni cuando valen 0 con un importe original distinto de 0 (se tratan como null).
 
 ### 3.3 Gasto variable por categoría
 - Meses de historia: los `historyMonths` meses completos anteriores al mes en curso, recortados por el primer mes con algún movimiento (si la historia empieza después) → `historyMonthsUsed`; si es 0, aviso `noHistory` y variable = 0.
@@ -93,8 +93,9 @@ Función pura y determinista. Todos los importes de salida en moneda primaria, r
 
 ### 3.4 Suscripciones
 - Solo `active`. Ocurrencias desde `startDate`, cada `(skip+1)` periodos de `repeatFreq` (`daily`, `weekly`, `monthly`, `quarterly` = 3 meses, `half-year` = 6, `yearly` = 12). En periodos mensuales o mayores se mantiene el día de `startDate`, ajustado al último día si el mes es más corto (31 → 30/28), sin arrastrar el ajuste.
-- Se proyectan las ocurrencias con fecha > today y ≤ fin del horizonte, y ≤ `endDate` si existe (**Firefly no corta en end_date**: `BillDateCalculator::getPayDates` no la recibe). `extensionDate` no corta.
-- Mes en curso: si `paidDatesThisMonth` no está vacío, se descuentan tantas ocurrencias del mes en curso como pagos haya (empezando por la primera); las de fecha ≤ today nunca se proyectan.
+- Se proyectan las ocurrencias con fecha ≥ today (la de hoy, si no está pagada, cuenta; coherente con los pagos) y ≤ fin del horizonte, y ≤ `endDate` si existe (**Firefly no corta en end_date**: `BillDateCalculator::getPayDates` no la recibe). `extensionDate` no corta.
+- Mes en curso: se generan las ocurrencias alrededor del mes en curso (incluida la anterior y la siguiente al mes) y cada fecha de `paidDatesThisMonth` se asigna a la ocurrencia más cercana en días (empate → la anterior). Una ocurrencia del mes en curso con algún pago asignado se considera pagada y no se proyecta; las de fecha < today nunca se proyectan. Ej.: vence el 25, hoy 10-nov, pago del 3-nov (recibo de octubre tarde) → noviembre sigue proyectando; pago del 20-nov → noviembre ya pagado.
+- Suscripción con `date` nula o inválida: se ignora y aviso `invalidBill`.
 - Importe: media de `pcAmountMin` y `pcAmountMax` si no son null; si no, `toPrimary((amountMin+amountMax)/2, currency)`.
 - `billAdjustment` (items + escenario) con `from ≤ fecha ≤ until`: sustituye el importe por `toPrimary(amount, currency ?? bill.currency)`; si tiene `range`, se aplica `rangeMode`; si hay varios, gana el de `from` más reciente. Celda marcada `estimated` si el ajuste es estimated o provisional.
 
@@ -121,7 +122,9 @@ Función pura y determinista. Todos los importes de salida en moneda primaria, r
 Para cada mes y `sourceAccountId` de pagos proyectados: `{accountId, accountName, month, amount, earliestDate}`.
 
 ### 3.10 Avisos
-`{code, month?, itemId?, message}` con códigos: `overdue`, `overdueIncome`, `possiblyPaid`, `negativeBalance`, `negativeBalanceAtMax`, `noIncome`, `noHistory`, `missingRate`, `unknownBill` (ajuste o debtLink con suscripción inexistente), `unknownAccount`.
+`{code, month?, itemId?, message}` con códigos: `overdue`, `overdueIncome`, `possiblyPaid`, `negativeBalance`, `negativeBalanceAtMax`, `noIncome`, `noHistory`, `missingRate`, `unknownBill` (ajuste o debtLink con suscripción inexistente), `unknownAccount`, `invalidBill` (suscripción con fecha inválida), `staleRate` (tasa de Firefly usada con más de 10 días respecto a `today`).
+
+Movimientos con `journalId` vacío no se usan en `possiblyPaid` ni en `usedJournals`.
 `possiblyPaid`: para cada payment no pagado con fecha ≤ today + 5 días, si existe un `withdrawal` de la historia con la misma categoría (si la entrada la tiene) y misma cuenta origen (si la tiene), `|importe − amount| ≤ 2 %` (comparando en moneda de la entrada si coincide, si no en primaria) y `|fecha − date| ≤ 5 días`, y ese journal no está ya en `paidJournals` de otra entrada → aviso con el `journalId` candidato. No marca nada.
 
 ### 3.11 Escenarios

@@ -80,8 +80,8 @@ describe('bills in the projection', () => {
     expect(r.bills.total.every((v) => v === 15)).toBe(true)
   })
 
-  it('occurrences on or before today are never projected', () => {
-    const r = run([bill({ id: '1', startDate: '2026-01-29' })])
+  it('occurrences before today are never projected; the one due today is', () => {
+    const r = run([bill({ id: '1', startDate: '2026-01-28' })])
     expect(r.bills.rows[0]!.values[0]).toBe(0)
     expect(r.bills.rows[0]!.cells[0]).toBeNull()
     expect(r.bills.rows[0]!.values[1]).toBe(10)
