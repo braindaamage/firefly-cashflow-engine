@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.4.0
+
+Funcionalidad nueva (fuentes de recarga ordenadas), así que sube la minor.
+
+- `accounts.topUpSources` (lista ordenada de ids; cada una debe ser un activo del libro activo y que no sea tarjeta, si no `invalidAccountsConfig` y se omite): de qué cuentas toma cada cuenta operativa sus recargas, por orden, hasta cubrir lo que le falta o agotar las fuentes. Ausente: solo `incomeAccountId`, exactamente como en 0.3.0 (mismos importes, mismos avisos y mismos textos).
+- `accounts.topUpSourcesByAccount` (id de cuenta destino → lista ordenada de fuentes): para esa cuenta se usan SOLO esas fuentes; las demás usan `topUpSources` (o el valor por defecto). Los ids se validan como en `topUpSources` (también la cuenta destino).
+- `accounts.surplusMinBalance` (≥ 0, en la moneda de la cuenta de excedente): mínimo que conserva la cuenta de excedente cuando actúa como fuente. El `incomeBuffer` sigue valiendo solo para el traslado del excedente.
+- Disponible de una fuente = `max(0, saldo − reserva − mínimo)`. La reserva (antes solo de la cuenta de ingresos) se generaliza a cualquier cuenta: sus propias salidas asignadas y los pagos de tarjeta que salen de ella, con fecha posterior al día y hasta fin de mes. Una fuente nunca se recarga a sí misma; una cuenta operativa que también es fuente sí recibe de las demás.
+- Las recargas agregadas de la salida ahora son por (origen, destino, mes): cada fuente sale por separado (`reason` sigue siendo `autoTopUp`). El aviso `topUpNeeded` lista las fuentes usadas con su importe (con varias: «transfer 2000.00 EUR from Wise USD and 3092.00 EUR from Trade Republic before that day»; con una sola se mantiene el texto de antes).
+- Avisos `overdraft`: `insufficientFunds` significa que ninguna fuente tenía nada disponible. Sufijos: sin `topUpSources` el de siempre; con `topUpSources`, «— not enough funds overall: no top-up source (A, B) had anything available after its own payments»; con fuentes de `topUpSourcesByAccount`, «— not enough in A (the only top-up source for X): short N EUR on FECHA», sin mencionar nunca la cuenta de ingresos. `noIncomeAccount` pasa a significar «sin fuente de recarga configurada»; el valor del código se conserva por compatibilidad.
+- Las configuraciones guardadas siguen valiendo: los tres campos son opcionales en el esquema estricto y en la lectura tolerante cada uno cae por separado.
+
 ## 0.3.0
 
 Funcionalidad nueva (cuenta de excedente), así que sube la minor.

@@ -375,6 +375,19 @@ export const AccountsConfigSchema = z
         .min(0)
         .optional()
         .describe("Amount, in the income account's currency, that stays in the income account when the surplus is moved (default 0)"),
+    topUpSources: z
+        .array(z.string().min(1))
+        .optional()
+        .describe('Ordered asset accounts (not cards) that fund the automatic top-ups of the operating accounts; a short account takes from the first with funds available, then the next. Absent: only incomeAccountId'),
+    topUpSourcesByAccount: z
+        .record(z.array(z.string().min(1)))
+        .optional()
+        .describe('Destination account id → ordered source ids. For a destination listed here ONLY those sources are used; the others use topUpSources. A source never tops itself up'),
+    surplusMinBalance: z
+        .number()
+        .min(0)
+        .optional()
+        .describe("Amount, in the surplus account's currency, that the surplus account keeps when it is used as a top-up source (default 0)"),
 })
     .strict();
 /** Keeps only the entries of a stored map whose value is a non-empty string (one bad entry does not drop the map). */
@@ -413,6 +426,26 @@ const AccountsConfigReadSchema = z
     surplusAccountId: z.string().min(1).optional().catch(undefined),
     surplusDay: z.number().int().min(1).max(31).optional().catch(undefined),
     incomeBuffer: z.number().min(0).optional().catch(undefined),
+    topUpSources: z
+        .array(z.unknown())
+        .optional()
+        .catch(undefined)
+        .transform((xs) => xs?.filter((x) => typeof x === 'string' && x.length > 0)),
+    topUpSourcesByAccount: z
+        .record(z.unknown())
+        .optional()
+        .catch(undefined)
+        .transform((m) => {
+        if (!m)
+            return undefined;
+        const out = {};
+        for (const [k, v] of Object.entries(m)) {
+            if (k && Array.isArray(v))
+                out[k] = v.filter((x) => typeof x === 'string' && x.length > 0);
+        }
+        return out;
+    }),
+    surplusMinBalance: z.number().min(0).optional().catch(undefined),
     cards: z
         .array(z.unknown())
         .catch(() => [])
@@ -439,6 +472,12 @@ const AccountsConfigReadSchema = z
         out.surplusDay = a.surplusDay;
     if (a.incomeBuffer !== undefined)
         out.incomeBuffer = a.incomeBuffer;
+    if (a.topUpSources !== undefined)
+        out.topUpSources = a.topUpSources;
+    if (a.topUpSourcesByAccount !== undefined)
+        out.topUpSourcesByAccount = a.topUpSourcesByAccount;
+    if (a.surplusMinBalance !== undefined)
+        out.surplusMinBalance = a.surplusMinBalance;
     return out;
 })
     .catch(() => defaultAccountsConfig());

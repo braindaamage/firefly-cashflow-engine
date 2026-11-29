@@ -123,6 +123,37 @@ export function computeAccountBalances(input) {
         configIssue(`accounts.surplusAccountId ${surplusId} is not an active, non-card asset account included in the balance and different from incomeAccountId: no surplus transfers`, surplusId);
         surplusId = null;
     }
+    // Top-up sources, in priority order. Absent → only the income account (the behaviour before topUpSources existed).
+    const customSources = accCfg.topUpSources !== undefined;
+    const sourceIds = [];
+    const validSource = (id, what) => {
+        const acc = ledger.get(id);
+        if (acc && acc.kind !== 'card')
+            return true;
+        configIssue(`${what}: ${id} is not an active, non-card asset account included in the balance: skipped`, id);
+        return false;
+    };
+    if (customSources) {
+        for (const id of accCfg.topUpSources ?? []) {
+            if (validSource(id, 'accounts.topUpSources') && !sourceIds.includes(id))
+                sourceIds.push(id);
+        }
+    }
+    else if (incomeId) {
+        sourceIds.push(incomeId);
+    }
+    // Per-account sources: for those destinations ONLY these sources are used.
+    const byAccountIds = new Map();
+    for (const [dest, list] of Object.entries(accCfg.topUpSourcesByAccount ?? {})) {
+        if (!validSource(dest, `accounts.topUpSourcesByAccount["${dest}"] (destination)`))
+            continue;
+        const ids = [];
+        for (const id of list) {
+            if (validSource(id, `accounts.topUpSourcesByAccount["${dest}"]`) && !ids.includes(id))
+                ids.push(id);
+        }
+        byAccountIds.set(dest, ids);
+    }
     const operating = [];
     for (const id of accCfg.operatingAccountIds) {
         const acc = ledger.get(id);
@@ -278,14 +309,14 @@ export function computeAccountBalances(input) {
         schedulePayment(card, cut, Math.max(0, -card.acc.startPrimary - spentSince));
     }
     // ── Daily ledger ──
-    // Card payments are listed one by one; top-ups are aggregated per (receiving account, month) in the output.
+    // Card payments are listed one by one; top-ups are aggregated per (source, receiving account, month) in the output.
     const transfers = [];
     const topUpTransfers = new Map();
     const transfer = (date, from, to, amount, reason) => {
         from.bal -= amount;
         to.bal += amount;
         if (reason === 'autoTopUp') {
-            const key = `${to.id}|${monthOf(date)}`;
+            const key = `${from.id}|${to.id}|${monthOf(date)}`;
             const prev = topUpTransfers.get(key);
             if (prev) {
                 prev.raw += amount;
@@ -304,12 +335,18 @@ export function computeAccountBalances(input) {
     const all = [...ledger.values(), unassigned];
     const incomeAcc = incomeId ? ledger.get(incomeId) : null;
     const surplusAcc = surplusId && incomeAcc ? ledger.get(surplusId) : null;
-    // ── Reserve of the income account: what it will still pay itself this month ──
-    // Pay dates of the cards paid from the income account (same schedule as the loop: cuts before today and in the horizon).
+    const defaultSources = sourceIds.map((id) => ledger.get(id));
+    const byAccountSources = new Map();
+    for (const [dest, ids] of byAccountIds)
+        byAccountSources.set(dest, ids.map((id) => ledger.get(id)));
+    /** Sources of a destination account: its own list when configured, else the default ones (never itself). */
+    const sourcesOf = (acc) => (byAccountSources.get(acc.id) ?? defaultSources).filter((x) => x !== acc);
+    // ── Reserve of an account: what it will still pay itself this month ──
+    // Pay dates of the cards paid from each account (same schedule as the loop: cuts before today and in the horizon).
     const reservedCardDates = new Map();
-    if (incomeAcc) {
+    {
         for (const card of cards) {
-            if (card.from !== incomeAcc.id)
+            if (card.from === UNASSIGNED_ACCOUNT)
                 continue;
             const cuts = [];
             const thisMonthCut = dayOf(monthOf(today), card.cfg.cutDay);
@@ -329,14 +366,16 @@ export function computeAccountBalances(input) {
             }
         }
     }
-    /** Outflows assigned to the income account dated after `date` up to `end` (card payments are estimated). */
-    const reserveAfter = (date, end) => {
+    /** Outflows assigned to `acc` dated after `date` up to `end` (card payments paid from it are estimated). */
+    const reserveAfter = (acc, date, end) => {
         let r = 0;
         for (let d = addDays(date, 1); d <= end; d = addDays(d, 1)) {
             for (const e of byDay.get(d) ?? [])
-                if (e.phase === 'out' && e.acc === incomeAcc.id && e.delta < 0)
+                if (e.phase === 'out' && e.acc === acc.id && e.delta < 0)
                     r -= e.delta;
             for (const { card, month } of reservedCardDates.get(d) ?? []) {
+                if (card.from !== acc.id)
+                    continue;
                 const override = card.cfg.paymentOverrides?.find((o) => o.month === month);
                 if (override)
                     r += override.amount * card.acc.factor;
@@ -348,6 +387,11 @@ export function computeAccountBalances(input) {
             }
         }
         return r;
+    };
+    /** What a source can give: its balance minus its own payments until `end` and, for the surplus account, its minimum. */
+    const availableFrom = (src, date, end) => {
+        const minimum = src.id === surplusId ? (accCfg.surplusMinBalance ?? 0) * src.factor : 0;
+        return Math.max(0, src.bal - reserveAfter(src, date, end) - minimum);
     };
     let idx = 0;
     for (let date = today; date <= horizonEnd; date = addDays(date, 1)) {
@@ -392,24 +436,27 @@ export function computeAccountBalances(input) {
         for (const e of entries)
             if (e.phase === 'out')
                 accOf(e.acc).bal += e.delta;
-        // 4. automatic top-ups
-        if (incomeAcc) {
-            for (const id of operating) {
-                const acc = ledger.get(id);
+        // 4. automatic top-ups: each short operating account takes from its sources in order (never from itself)
+        for (const id of operating) {
+            const acc = ledger.get(id);
+            if (acc.bal >= -EPS)
+                continue;
+            const before = acc.bal;
+            for (const src of sourcesOf(acc)) {
                 if (acc.bal >= -EPS)
-                    continue;
-                const before = acc.bal;
-                const available = Math.max(0, incomeAcc.bal - reserveAfter(date, lastDayOfMonth(month)));
-                const amount = Math.min(-acc.bal, available);
+                    break;
+                const amount = Math.min(-acc.bal, availableFrom(src, date, lastDayOfMonth(month)));
                 if (amount <= EPS)
                     continue;
-                transfer(date, incomeAcc, acc, amount, 'autoTopUp');
+                transfer(date, src, acc, amount, 'autoTopUp');
                 const key = `${id}|${month}`;
                 const t = topUps.get(key);
-                if (t)
+                if (t) {
                     t.total += amount;
+                    t.parts.set(src, (t.parts.get(src) ?? 0) + amount);
+                }
                 else
-                    topUps.set(key, { acc, month, date, before, total: amount });
+                    topUps.set(key, { acc, month, date, before, total: amount, parts: new Map([[src, amount]]) });
             }
         }
         // 5. statement cuts (end of day)
@@ -422,7 +469,7 @@ export function computeAccountBalances(input) {
             const end = lastDayOfMonth(month);
             const surplusDate = accCfg.surplusDay === undefined ? end : dayOf(month, accCfg.surplusDay);
             if (date === surplusDate) {
-                const amount = Math.max(0, incomeAcc.bal - reserveAfter(date, end) - (accCfg.incomeBuffer ?? 0) * incomeAcc.factor);
+                const amount = Math.max(0, incomeAcc.bal - reserveAfter(incomeAcc, date, end) - (accCfg.incomeBuffer ?? 0) * incomeAcc.factor);
                 if (amount > EPS)
                     transfer(date, incomeAcc, surplusAcc, amount, 'surplus');
             }
@@ -441,17 +488,29 @@ export function computeAccountBalances(input) {
                     let cause;
                     let suffix = '';
                     if (acc !== incomeAcc) {
-                        if (incomeAcc && operating.includes(acc.id)) {
+                        const others = sourcesOf(acc);
+                        const perAccount = byAccountSources.has(acc.id);
+                        if (others.length > 0 && operating.includes(acc.id)) {
                             cause = 'insufficientFunds';
-                            suffix = ` — not enough funds overall: the income account (${incomeAcc.name}) had nothing available after its own payments this month`;
+                            const names = others.map((x) => x.name).join(', ');
+                            if (perAccount) {
+                                suffix = ` — not enough in ${names} (the ${others.length === 1 ? 'only top-up source' : 'top-up sources'} for ${acc.name}): short ${fmt(-acc.bal / acc.factor)} ${acc.currency} on ${date}`;
+                            }
+                            else if (customSources) {
+                                suffix = ` — not enough funds overall: no top-up source (${names}) had anything available after its own payments`;
+                            }
+                            else {
+                                suffix = ` — not enough funds overall: the income account (${others[0].name}) had nothing available after its own payments this month`;
+                            }
                         }
                         else if (!operating.includes(acc.id)) {
                             cause = 'notOperating';
                             suffix = ' — not in operatingAccountIds, so no automatic top-ups';
                         }
                         else {
+                            // Code kept as 'noIncomeAccount' for back-compat: it now means "no top-up source configured".
                             cause = 'noIncomeAccount';
-                            suffix = ' — no income account configured, so no automatic top-ups';
+                            suffix = customSources || perAccount ? ' — no top-up source configured, so no automatic top-ups' : ' — no income account configured, so no automatic top-ups';
                         }
                     }
                     const r = { acc, month, date, min: acc.bal, minDate: date, endDate: null, ...(cause ? { cause } : {}), suffix };
@@ -473,15 +532,23 @@ export function computeAccountBalances(input) {
                 acc.eom[idx] = acc.bal;
     }
     for (const t of topUps.values()) {
-        const src = incomeAcc;
-        const srcPart = src.currency !== t.acc.currency ? ` (${fmt(t.total / src.factor)} ${src.currency})` : '';
+        const parts = [...t.parts];
+        let from;
+        if (parts.length === 1) {
+            const [src, amt] = parts[0];
+            const srcPart = src.currency !== t.acc.currency ? ` (${fmt(amt / src.factor)} ${src.currency})` : '';
+            from = `${fmt(t.total / t.acc.factor)} ${t.acc.currency}${srcPart} from ${src.name}`;
+        }
+        else {
+            from = parts.map(([src, amt]) => `${fmt(amt / t.acc.factor)} ${t.acc.currency} from ${src.name}`).join(' and ');
+        }
         warnings.push({
             code: 'topUpNeeded',
             month: t.month,
             accountId: t.acc.id,
             date: t.date,
             amount: round2(t.total),
-            message: `${t.acc.name} would be at ${fmt(t.before / t.acc.factor)} ${t.acc.currency} on ${t.date}: transfer ${fmt(t.total / t.acc.factor)} ${t.acc.currency}${srcPart} from ${src.name} before that day`,
+            message: `${t.acc.name} would be at ${fmt(t.before / t.acc.factor)} ${t.acc.currency} on ${t.date}: transfer ${from} before that day`,
         });
     }
     for (const o of overdraftRuns) {

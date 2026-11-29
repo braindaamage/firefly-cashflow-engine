@@ -2358,6 +2358,9 @@ export declare const AccountsConfigSchema: z.ZodObject<{
     surplusAccountId: z.ZodOptional<z.ZodString>;
     surplusDay: z.ZodOptional<z.ZodNumber>;
     incomeBuffer: z.ZodOptional<z.ZodNumber>;
+    topUpSources: z.ZodOptional<z.ZodArray<z.ZodString, "many">>;
+    topUpSourcesByAccount: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodArray<z.ZodString, "many">>>;
+    surplusMinBalance: z.ZodOptional<z.ZodNumber>;
 }, "strict", z.ZodTypeAny, {
     operatingAccountIds: string[];
     cards: {
@@ -2380,6 +2383,9 @@ export declare const AccountsConfigSchema: z.ZodObject<{
     surplusAccountId?: string | undefined;
     surplusDay?: number | undefined;
     incomeBuffer?: number | undefined;
+    topUpSources?: string[] | undefined;
+    topUpSourcesByAccount?: Record<string, string[]> | undefined;
+    surplusMinBalance?: number | undefined;
 }, {
     operatingAccountIds: string[];
     cards: {
@@ -2402,6 +2408,9 @@ export declare const AccountsConfigSchema: z.ZodObject<{
     surplusAccountId?: string | undefined;
     surplusDay?: number | undefined;
     incomeBuffer?: number | undefined;
+    topUpSources?: string[] | undefined;
+    topUpSourcesByAccount?: Record<string, string[]> | undefined;
+    surplusMinBalance?: number | undefined;
 }>;
 export type AccountsConfig = z.infer<typeof AccountsConfigSchema>;
 /** Strict configuration schema (used when writing). */
@@ -2496,6 +2505,9 @@ export declare const CashflowConfigSchema: z.ZodObject<{
         surplusAccountId: z.ZodOptional<z.ZodString>;
         surplusDay: z.ZodOptional<z.ZodNumber>;
         incomeBuffer: z.ZodOptional<z.ZodNumber>;
+        topUpSources: z.ZodOptional<z.ZodArray<z.ZodString, "many">>;
+        topUpSourcesByAccount: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodArray<z.ZodString, "many">>>;
+        surplusMinBalance: z.ZodOptional<z.ZodNumber>;
     }, "strict", z.ZodTypeAny, {
         operatingAccountIds: string[];
         cards: {
@@ -2518,6 +2530,9 @@ export declare const CashflowConfigSchema: z.ZodObject<{
         surplusAccountId?: string | undefined;
         surplusDay?: number | undefined;
         incomeBuffer?: number | undefined;
+        topUpSources?: string[] | undefined;
+        topUpSourcesByAccount?: Record<string, string[]> | undefined;
+        surplusMinBalance?: number | undefined;
     }, {
         operatingAccountIds: string[];
         cards: {
@@ -2540,6 +2555,9 @@ export declare const CashflowConfigSchema: z.ZodObject<{
         surplusAccountId?: string | undefined;
         surplusDay?: number | undefined;
         incomeBuffer?: number | undefined;
+        topUpSources?: string[] | undefined;
+        topUpSourcesByAccount?: Record<string, string[]> | undefined;
+        surplusMinBalance?: number | undefined;
     }>>;
 }, "strip", z.ZodTypeAny, {
     version: 1;
@@ -2576,6 +2594,9 @@ export declare const CashflowConfigSchema: z.ZodObject<{
         surplusAccountId?: string | undefined;
         surplusDay?: number | undefined;
         incomeBuffer?: number | undefined;
+        topUpSources?: string[] | undefined;
+        topUpSourcesByAccount?: Record<string, string[]> | undefined;
+        surplusMinBalance?: number | undefined;
     };
 }, {
     version: 1;
@@ -2612,6 +2633,9 @@ export declare const CashflowConfigSchema: z.ZodObject<{
         surplusAccountId?: string | undefined;
         surplusDay?: number | undefined;
         incomeBuffer?: number | undefined;
+        topUpSources?: string[] | undefined;
+        topUpSourcesByAccount?: Record<string, string[]> | undefined;
+        surplusMinBalance?: number | undefined;
     } | undefined;
 }>;
 export type CashflowConfig = z.infer<typeof CashflowConfigSchema>;
@@ -2648,6 +2672,9 @@ export declare const CashflowConfigReadSchema: z.ZodCatch<z.ZodObject<{
         surplusAccountId: z.ZodCatch<z.ZodOptional<z.ZodString>>;
         surplusDay: z.ZodCatch<z.ZodOptional<z.ZodNumber>>;
         incomeBuffer: z.ZodCatch<z.ZodOptional<z.ZodNumber>>;
+        topUpSources: z.ZodEffects<z.ZodCatch<z.ZodOptional<z.ZodArray<z.ZodUnknown, "many">>>, string[] | undefined, unknown>;
+        topUpSourcesByAccount: z.ZodEffects<z.ZodCatch<z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodUnknown>>>, Record<string, string[]> | undefined, unknown>;
+        surplusMinBalance: z.ZodCatch<z.ZodOptional<z.ZodNumber>>;
         cards: z.ZodEffects<z.ZodCatch<z.ZodArray<z.ZodUnknown, "many">>, {
             accountId: string;
             cutDay: number;
@@ -2682,6 +2709,9 @@ export declare const CashflowConfigReadSchema: z.ZodCatch<z.ZodObject<{
         surplusAccountId?: string | undefined;
         surplusDay?: number | undefined;
         incomeBuffer?: number | undefined;
+        topUpSources?: string[] | undefined;
+        topUpSourcesByAccount?: Record<string, string[]> | undefined;
+        surplusMinBalance?: number | undefined;
     }, {
         incomeAccountId?: unknown;
         operatingAccountIds?: unknown;
@@ -2693,6 +2723,9 @@ export declare const CashflowConfigReadSchema: z.ZodCatch<z.ZodObject<{
         surplusAccountId?: unknown;
         surplusDay?: unknown;
         incomeBuffer?: unknown;
+        topUpSources?: unknown;
+        topUpSourcesByAccount?: unknown;
+        surplusMinBalance?: unknown;
     }>, {
         operatingAccountIds: string[];
         cards: {
@@ -2715,6 +2748,9 @@ export declare const CashflowConfigReadSchema: z.ZodCatch<z.ZodObject<{
         surplusAccountId?: string | undefined;
         surplusDay?: number | undefined;
         incomeBuffer?: number | undefined;
+        topUpSources?: string[] | undefined;
+        topUpSourcesByAccount?: Record<string, string[]> | undefined;
+        surplusMinBalance?: number | undefined;
     }, {
         incomeAccountId?: unknown;
         operatingAccountIds?: unknown;
@@ -2726,6 +2762,9 @@ export declare const CashflowConfigReadSchema: z.ZodCatch<z.ZodObject<{
         surplusAccountId?: unknown;
         surplusDay?: unknown;
         incomeBuffer?: unknown;
+        topUpSources?: unknown;
+        topUpSourcesByAccount?: unknown;
+        surplusMinBalance?: unknown;
     }>>;
 }, "strip", z.ZodTypeAny, {
     version: 1;
@@ -2762,6 +2801,9 @@ export declare const CashflowConfigReadSchema: z.ZodCatch<z.ZodObject<{
         surplusAccountId?: string | undefined;
         surplusDay?: number | undefined;
         incomeBuffer?: number | undefined;
+        topUpSources?: string[] | undefined;
+        topUpSourcesByAccount?: Record<string, string[]> | undefined;
+        surplusMinBalance?: number | undefined;
     };
 }, {
     version?: unknown;
@@ -2851,6 +2893,7 @@ export interface ProjectionData {
 }
 export type WarningCode = 'overdue' | 'overdueIncome' | 'possiblyPaid' | 'negativeBalance' | 'negativeBalanceAtMax' | 'noIncome' | 'noHistory' | 'missingRate' | 'unknownBill' | 'unknownAccount' | 'invalidBill' | 'staleRate' | 'overdueBill' | 'topUpNeeded' | 'overdraft' | 'cardDebtGrowing' | 'invalidAccountsConfig';
 /** Why an account goes negative (overdraft warnings). */
+/** `noIncomeAccount` means "no top-up source configured" (the code value is kept for back-compat). */
 export type WarningCause = 'insufficientFunds' | 'notOperating' | 'noIncomeAccount';
 export interface Warning {
     code: WarningCode;
