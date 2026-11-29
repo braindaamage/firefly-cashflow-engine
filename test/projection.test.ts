@@ -77,14 +77,14 @@ describe('income', () => {
     expect(r.incomeReference).toBeNull()
   })
 
-  it('repeating income only counts dates after today; quarterly and yearly cadence', () => {
+  it('repeating income counts dates from today on (today included); quarterly and yearly cadence', () => {
     const r = run([
       income({ id: 'm', date: '2026-11-29', amount: 1, repeat: { every: 'month' } }),
       income({ id: 'q', date: '2026-08-15', amount: 10, repeat: { every: 'quarter', until: null } }),
       income({ id: 'y', date: '2025-12-01', amount: 100, repeat: { every: 'year' } }),
     ])
     const byId = Object.fromEntries(r.income.rows.map((x) => [x.id, x.values]))
-    expect(byId['m']![0]).toBe(0)
+    expect(byId['m']![0]).toBe(1) // the occurrence dated today is still pending
     expect(byId['m']![1]).toBe(1)
     expect(byId['q']!.slice(0, 7)).toEqual([0, 0, 0, 10, 0, 0, 10])
     expect(byId['y']!.slice(0, 2)).toEqual([0, 100])

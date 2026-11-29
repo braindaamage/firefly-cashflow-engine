@@ -1006,7 +1006,8 @@ function runCore(
         })
       }
     } else {
-      for (const d of incomeOccurrences(inc, addDays(today, 1), horizonEnd, { holidays: config.holidays })) dates.push({ date: d, idx: monthIndex(d) })
+      // An occurrence dated today is still pending (same as one-off income and payments: date >= today).
+      for (const d of incomeOccurrences(inc, today, horizonEnd, { holidays: config.holidays })) dates.push({ date: d, idx: monthIndex(d) })
     }
     for (const { date, idx } of dates) {
       if (idx < 0) continue

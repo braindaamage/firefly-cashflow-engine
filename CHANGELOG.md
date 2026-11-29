@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.16.1
+
+- Arreglo: la ocurrencia de un ingreso que se repite y cae HOY sigue pendiente (antes se proyectaba desde mañana y se perdía, p. ej. el sueldo el último día hábil cuando ese día es hoy). Así queda igual que los ingresos puntuales y los pagos (`fecha >= hoy`). Si el ingreso ya llegó a Firefly hoy y no está vinculado, puede contarse a la vez en Real y en Pendiente hasta que se vincule.
+
 ## 0.16.0
 
 Funcionalidad nueva (pagos reales de tarjeta), así que sube la minor.
