@@ -83,6 +83,7 @@ function row(item: Item): string {
       amount = money(item.amount) + (item.range ? ` (${money(item.range.min)}–${money(item.range.max)})` : '') + scheduleText(item.schedule)
       currency = item.currency ?? ''
       if (item.provisional) status += ' (provisional)'
+      if (item.extendsBill) status += ' (extiende la suscripción)'
       break
   }
   return `| ${[date, concept, amount, currency, status, series, tax, item.notes].map(esc).join(' | ')} |`

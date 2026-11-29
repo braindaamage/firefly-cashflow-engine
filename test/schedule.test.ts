@@ -56,7 +56,7 @@ describe('schedule: schema', () => {
   it('rejects empty schedule, bad months and non-positive amounts', () => {
     rejected(adj({ schedule: [] }), 'schedule', /at least 1/i)
     rejected(adj({ schedule: [{ from: '2027-13', amount: 60 }] }), 'schedule.0.from', /month/i)
-    rejected(adj({ schedule: [{ from: '2027-01', amount: 0 }] }), 'schedule.0.amount', /./)
+    rejected(adj({ schedule: [{ from: '2027-01', amount: -1 }] }), 'schedule.0.amount', /./)
     rejected(income({ date: '2027-01-25', amount: 100, repeat: { every: 'month' }, schedule: [{ from: '2027-02', amount: 0 }] }), 'schedule.0.amount', /./)
     rejected(ovr({ schedule: [{ from: '2027-01', amount: -1 }] }), 'schedule.0.amount', /./)
   })

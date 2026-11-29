@@ -89,7 +89,7 @@ export declare const CategoryOverrideScheduleEntrySchema: z.ZodObject<{
     to?: string | undefined;
 }>;
 export type CategoryOverrideScheduleEntry = z.infer<typeof CategoryOverrideScheduleEntrySchema>;
-/** Schedule entry of a bill adjustment: amount positive, optional range. */
+/** Schedule entry of a bill adjustment: amount nonnegative (0 = no charge), optional range. */
 export declare const BillAdjustmentScheduleEntrySchema: z.ZodObject<{
     amount: z.ZodNumber;
     range: z.ZodOptional<z.ZodEffects<z.ZodObject<{
@@ -438,6 +438,7 @@ export declare const BillAdjustmentItemSchema: z.ZodObject<{
         min: number;
         max: number;
     }>>;
+    extendsBill: z.ZodOptional<z.ZodBoolean>;
     provisional: z.ZodOptional<z.ZodBoolean>;
     schedule: z.ZodOptional<z.ZodArray<z.ZodObject<{
         amount: z.ZodNumber;
@@ -507,6 +508,7 @@ export declare const BillAdjustmentItemSchema: z.ZodObject<{
         } | undefined;
         to?: string | undefined;
     }[] | undefined;
+    extendsBill?: boolean | undefined;
     provisional?: boolean | undefined;
 }, {
     status: "estimated" | "fixed";
@@ -534,6 +536,7 @@ export declare const BillAdjustmentItemSchema: z.ZodObject<{
         } | undefined;
         to?: string | undefined;
     }[] | undefined;
+    extendsBill?: boolean | undefined;
     provisional?: boolean | undefined;
 }>;
 export type BillAdjustmentItem = z.infer<typeof BillAdjustmentItemSchema>;
@@ -836,6 +839,7 @@ export declare const ItemSchema: z.ZodEffects<z.ZodDiscriminatedUnion<"kind", [z
         min: number;
         max: number;
     }>>;
+    extendsBill: z.ZodOptional<z.ZodBoolean>;
     provisional: z.ZodOptional<z.ZodBoolean>;
     schedule: z.ZodOptional<z.ZodArray<z.ZodObject<{
         amount: z.ZodNumber;
@@ -905,6 +909,7 @@ export declare const ItemSchema: z.ZodEffects<z.ZodDiscriminatedUnion<"kind", [z
         } | undefined;
         to?: string | undefined;
     }[] | undefined;
+    extendsBill?: boolean | undefined;
     provisional?: boolean | undefined;
 }, {
     status: "estimated" | "fixed";
@@ -932,6 +937,7 @@ export declare const ItemSchema: z.ZodEffects<z.ZodDiscriminatedUnion<"kind", [z
         } | undefined;
         to?: string | undefined;
     }[] | undefined;
+    extendsBill?: boolean | undefined;
     provisional?: boolean | undefined;
 }>]>, {
     status: "estimated" | "fixed" | "partial" | "paid";
@@ -1031,6 +1037,7 @@ export declare const ItemSchema: z.ZodEffects<z.ZodDiscriminatedUnion<"kind", [z
         } | undefined;
         to?: string | undefined;
     }[] | undefined;
+    extendsBill?: boolean | undefined;
     provisional?: boolean | undefined;
 }, {
     status: "estimated" | "fixed" | "partial" | "paid";
@@ -1130,6 +1137,7 @@ export declare const ItemSchema: z.ZodEffects<z.ZodDiscriminatedUnion<"kind", [z
         } | undefined;
         to?: string | undefined;
     }[] | undefined;
+    extendsBill?: boolean | undefined;
     provisional?: boolean | undefined;
 }>;
 export type Item = PaymentItem | IncomeItem | CategoryOverrideItem | BillAdjustmentItem;
@@ -1437,6 +1445,7 @@ export declare const ItemsDocSchema: z.ZodEffects<z.ZodObject<{
             min: number;
             max: number;
         }>>;
+        extendsBill: z.ZodOptional<z.ZodBoolean>;
         provisional: z.ZodOptional<z.ZodBoolean>;
         schedule: z.ZodOptional<z.ZodArray<z.ZodObject<{
             amount: z.ZodNumber;
@@ -1506,6 +1515,7 @@ export declare const ItemsDocSchema: z.ZodEffects<z.ZodObject<{
             } | undefined;
             to?: string | undefined;
         }[] | undefined;
+        extendsBill?: boolean | undefined;
         provisional?: boolean | undefined;
     }, {
         status: "estimated" | "fixed";
@@ -1533,6 +1543,7 @@ export declare const ItemsDocSchema: z.ZodEffects<z.ZodObject<{
             } | undefined;
             to?: string | undefined;
         }[] | undefined;
+        extendsBill?: boolean | undefined;
         provisional?: boolean | undefined;
     }>]>, {
         status: "estimated" | "fixed" | "partial" | "paid";
@@ -1632,6 +1643,7 @@ export declare const ItemsDocSchema: z.ZodEffects<z.ZodObject<{
             } | undefined;
             to?: string | undefined;
         }[] | undefined;
+        extendsBill?: boolean | undefined;
         provisional?: boolean | undefined;
     }, {
         status: "estimated" | "fixed" | "partial" | "paid";
@@ -1731,6 +1743,7 @@ export declare const ItemsDocSchema: z.ZodEffects<z.ZodObject<{
             } | undefined;
             to?: string | undefined;
         }[] | undefined;
+        extendsBill?: boolean | undefined;
         provisional?: boolean | undefined;
     }>, "many">;
 }, "strip", z.ZodTypeAny, {
@@ -1835,6 +1848,7 @@ export declare const ItemsDocSchema: z.ZodEffects<z.ZodObject<{
             } | undefined;
             to?: string | undefined;
         }[] | undefined;
+        extendsBill?: boolean | undefined;
         provisional?: boolean | undefined;
     })[];
 }, {
@@ -1938,6 +1952,7 @@ export declare const ItemsDocSchema: z.ZodEffects<z.ZodObject<{
             } | undefined;
             to?: string | undefined;
         }[] | undefined;
+        extendsBill?: boolean | undefined;
         provisional?: boolean | undefined;
     })[];
     updatedAt?: string | null | undefined;
@@ -2043,6 +2058,7 @@ export declare const ItemsDocSchema: z.ZodEffects<z.ZodObject<{
             } | undefined;
             to?: string | undefined;
         }[] | undefined;
+        extendsBill?: boolean | undefined;
         provisional?: boolean | undefined;
     })[];
 }, {
@@ -2146,6 +2162,7 @@ export declare const ItemsDocSchema: z.ZodEffects<z.ZodObject<{
             } | undefined;
             to?: string | undefined;
         }[] | undefined;
+        extendsBill?: boolean | undefined;
         provisional?: boolean | undefined;
     })[];
     updatedAt?: string | null | undefined;

@@ -68,10 +68,10 @@ const scheduleEntryFields = {
 export const IncomeScheduleEntrySchema = z.object({ ...scheduleEntryFields, amount: positive }).strict();
 /** Schedule entry of a category override: amount nonnegative. */
 export const CategoryOverrideScheduleEntrySchema = z.object({ ...scheduleEntryFields, amount: finite.nonnegative() }).strict();
-/** Schedule entry of a bill adjustment: amount positive, optional range. */
+/** Schedule entry of a bill adjustment: amount nonnegative (0 = no charge), optional range. */
 export const BillAdjustmentScheduleEntrySchema = z.object({
     ...scheduleEntryFields,
-    amount: positive,
+    amount: finite.nonnegative(),
     range: RangeSchema.optional(),
 }).strict();
 const commonFields = {
@@ -134,6 +134,7 @@ export const CategoryOverrideItemSchema = z.object({
     schedule: z.array(CategoryOverrideScheduleEntrySchema).min(1).optional().describe(SCHEDULE_DESCRIPTION),
     description: z.string().optional(),
 });
+const EXTENDS_BILL_DESCRIPTION = "Project occurrences inside this adjustment's window (from–until) with the bill's cadence and day even after the bill's end_date in Firefly; requires `until`";
 export const BillAdjustmentItemSchema = z.object({
     ...commonFields,
     kind: z.literal('billAdjustment'),
@@ -141,9 +142,10 @@ export const BillAdjustmentItemSchema = z.object({
     billId: z.string().min(1),
     from: DateSchema,
     until: DateSchema.optional(),
-    amount: positive,
+    amount: finite.nonnegative(),
     currency: CurrencyCodeSchema.optional(),
     range: RangeSchema.optional(),
+    extendsBill: z.boolean().optional().describe(EXTENDS_BILL_DESCRIPTION),
     provisional: z.boolean().optional(),
     schedule: z.array(BillAdjustmentScheduleEntrySchema).min(1).optional().describe(SCHEDULE_DESCRIPTION),
     description: z.string().optional(),
@@ -231,6 +233,8 @@ function refineItem(item, ctx) {
         case 'billAdjustment':
             if (item.until !== undefined && item.until < item.from)
                 issue('until must be ≥ from', ['until']);
+            if (item.extendsBill && item.until === undefined)
+                issue('extendsBill requires until', ['until']);
             if (item.range && (item.amount < item.range.min || item.amount > item.range.max)) {
                 issue('amount must be within range (min ≤ amount ≤ max)', ['amount']);
             }

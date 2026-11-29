@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.7
+
+- `billAdjustment.extendsBill` (requiere `until`): proyecta las ocurrencias de la ventana `from`–`until` con la cadencia y el día de la suscripción aunque pase su `end_date` en Firefly; solo añade fechas posteriores al `end_date`. Un `extendsBill` sobre una suscripción sin `end_date` no añade nada. Caso real: Universidad Emily (7 cuotas) proyectada a los cursos 2027/28 y 2028/29 con un solo ítem.
+- El importe de `billAdjustment` y de sus tramos de `schedule` admite 0 («sin cargo esa ocurrencia»); la celda existe con valor 0. Pagos e ingresos siguen exigiendo importe positivo.
+- Deudas vinculadas: `projectedEndDate` considera el `until` de los `extendsBill` de la suscripción.
+- La exportación a Markdown añade ` (extiende la suscripción)` al estado.
+
 ## 0.1.6
 
 - `schedule` opcional en `billAdjustment`, `categoryOverride` e `income` (con `repeat`): importes por tramo de meses dentro de un mismo ítem, `[{ from, to?, amount }]` (en `billAdjustment` cada tramo puede llevar su `range`, sin heredar el del ítem). Gana el tramo que cubre el mes; los meses sin tramo usan `amount`. Los tramos no se solapan, caben en la ventana del ítem y el que no lleva `to` llega al final de la ventana. En `income`, `schedule` sin `repeat` es un error. Caso real: suscripción a 167,24 hasta dic-2026, 60 durante 2027 y 70 desde 2028.

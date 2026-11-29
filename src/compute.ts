@@ -483,6 +483,19 @@ function runCore(
     const projected = around.filter(
       (d) => d >= curStart && d <= horizonEnd && !(monthOf(d) === curMonth && paidOcc.has(d)),
     )
+    // extendsBill adjustments: same cadence and day, ignoring the bill's endDate, only after it.
+    if (bill.endDate) {
+      for (const a of adjustments) {
+        if (a.billId !== bill.id || !a.extendsBill || a.until === undefined) continue
+        const from = a.from > curStart ? a.from : curStart
+        const to = a.until < horizonEnd ? a.until : horizonEnd
+        if (from > to) continue
+        for (const d of billOccurrences({ ...bill, endDate: a.until }, from, to)) {
+          if (d > bill.endDate && !projected.includes(d)) projected.push(d)
+        }
+      }
+      projected.sort()
+    }
     for (const d of projected) {
       if (d < today) {
         warnings.push({
@@ -733,6 +746,11 @@ function runCore(
       const bm = billMonthly.get(bill.id) ?? []
       for (let i = 0; i < n; i++) monthly[i]! += bm[i] ?? 0
       if (bill.endDate && (!projectedEndDate || bill.endDate > projectedEndDate)) projectedEndDate = bill.endDate
+      // extendsBill only extends a bill that has an endDate (otherwise it adds nothing).
+      for (const a of bill.endDate ? adjustments : []) {
+        if (a.billId !== bill.id || !a.extendsBill || a.until === undefined) continue
+        if (!projectedEndDate || a.until > projectedEndDate) projectedEndDate = a.until
+      }
     }
     const extra = liabilityPayments.get(liabilityId)
     if (extra) {
