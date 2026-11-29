@@ -366,6 +366,27 @@ export declare const IncomeItemSchema: z.ZodObject<{
     }[] | undefined;
 }>;
 export type IncomeItem = z.infer<typeof IncomeItemSchema>;
+/** Fixed part of a category override paid from another account (balance by account only). */
+export declare const AccountSplitSchema: z.ZodObject<{
+    accountId: z.ZodString;
+    amount: z.ZodNumber;
+    currency: z.ZodString;
+    from: z.ZodOptional<z.ZodEffects<z.ZodString, string, string>>;
+    to: z.ZodOptional<z.ZodEffects<z.ZodString, string, string>>;
+}, "strict", z.ZodTypeAny, {
+    accountId: string;
+    amount: number;
+    currency: string;
+    from?: string | undefined;
+    to?: string | undefined;
+}, {
+    accountId: string;
+    amount: number;
+    currency: string;
+    from?: string | undefined;
+    to?: string | undefined;
+}>;
+export type AccountSplit = z.infer<typeof AccountSplitSchema>;
 export declare const CategoryOverrideItemSchema: z.ZodObject<{
     kind: z.ZodLiteral<"categoryOverride">;
     status: z.ZodEnum<["estimated", "fixed"]>;
@@ -388,6 +409,25 @@ export declare const CategoryOverrideItemSchema: z.ZodObject<{
         to?: string | undefined;
     }>, "many">>;
     accountId: z.ZodOptional<z.ZodString>;
+    accountSplits: z.ZodOptional<z.ZodArray<z.ZodObject<{
+        accountId: z.ZodString;
+        amount: z.ZodNumber;
+        currency: z.ZodString;
+        from: z.ZodOptional<z.ZodEffects<z.ZodString, string, string>>;
+        to: z.ZodOptional<z.ZodEffects<z.ZodString, string, string>>;
+    }, "strict", z.ZodTypeAny, {
+        accountId: string;
+        amount: number;
+        currency: string;
+        from?: string | undefined;
+        to?: string | undefined;
+    }, {
+        accountId: string;
+        amount: number;
+        currency: string;
+        from?: string | undefined;
+        to?: string | undefined;
+    }>, "many">>;
     description: z.ZodOptional<z.ZodString>;
     id: z.ZodString;
     notes: z.ZodOptional<z.ZodString>;
@@ -412,6 +452,13 @@ export declare const CategoryOverrideItemSchema: z.ZodObject<{
         from: string;
         to?: string | undefined;
     }[] | undefined;
+    accountSplits?: {
+        accountId: string;
+        amount: number;
+        currency: string;
+        from?: string | undefined;
+        to?: string | undefined;
+    }[] | undefined;
 }, {
     amount: number;
     status: "fixed" | "estimated";
@@ -429,6 +476,13 @@ export declare const CategoryOverrideItemSchema: z.ZodObject<{
     schedule?: {
         amount: number;
         from: string;
+        to?: string | undefined;
+    }[] | undefined;
+    accountSplits?: {
+        accountId: string;
+        amount: number;
+        currency: string;
+        from?: string | undefined;
         to?: string | undefined;
     }[] | undefined;
 }>;
@@ -802,6 +856,25 @@ export declare const ItemSchema: z.ZodEffects<z.ZodDiscriminatedUnion<"kind", [z
         to?: string | undefined;
     }>, "many">>;
     accountId: z.ZodOptional<z.ZodString>;
+    accountSplits: z.ZodOptional<z.ZodArray<z.ZodObject<{
+        accountId: z.ZodString;
+        amount: z.ZodNumber;
+        currency: z.ZodString;
+        from: z.ZodOptional<z.ZodEffects<z.ZodString, string, string>>;
+        to: z.ZodOptional<z.ZodEffects<z.ZodString, string, string>>;
+    }, "strict", z.ZodTypeAny, {
+        accountId: string;
+        amount: number;
+        currency: string;
+        from?: string | undefined;
+        to?: string | undefined;
+    }, {
+        accountId: string;
+        amount: number;
+        currency: string;
+        from?: string | undefined;
+        to?: string | undefined;
+    }>, "many">>;
     description: z.ZodOptional<z.ZodString>;
     id: z.ZodString;
     notes: z.ZodOptional<z.ZodString>;
@@ -826,6 +899,13 @@ export declare const ItemSchema: z.ZodEffects<z.ZodDiscriminatedUnion<"kind", [z
         from: string;
         to?: string | undefined;
     }[] | undefined;
+    accountSplits?: {
+        accountId: string;
+        amount: number;
+        currency: string;
+        from?: string | undefined;
+        to?: string | undefined;
+    }[] | undefined;
 }, {
     amount: number;
     status: "fixed" | "estimated";
@@ -843,6 +923,13 @@ export declare const ItemSchema: z.ZodEffects<z.ZodDiscriminatedUnion<"kind", [z
     schedule?: {
         amount: number;
         from: string;
+        to?: string | undefined;
+    }[] | undefined;
+    accountSplits?: {
+        accountId: string;
+        amount: number;
+        currency: string;
+        from?: string | undefined;
         to?: string | undefined;
     }[] | undefined;
 }>, z.ZodObject<{
@@ -1046,6 +1133,13 @@ export declare const ItemSchema: z.ZodEffects<z.ZodDiscriminatedUnion<"kind", [z
         from: string;
         to?: string | undefined;
     }[] | undefined;
+    accountSplits?: {
+        accountId: string;
+        amount: number;
+        currency: string;
+        from?: string | undefined;
+        to?: string | undefined;
+    }[] | undefined;
 } | {
     amount: number;
     status: "fixed" | "estimated";
@@ -1147,6 +1241,13 @@ export declare const ItemSchema: z.ZodEffects<z.ZodDiscriminatedUnion<"kind", [z
     schedule?: {
         amount: number;
         from: string;
+        to?: string | undefined;
+    }[] | undefined;
+    accountSplits?: {
+        accountId: string;
+        amount: number;
+        currency: string;
+        from?: string | undefined;
         to?: string | undefined;
     }[] | undefined;
 } | {
@@ -1425,6 +1526,25 @@ export declare const ItemsDocSchema: z.ZodEffects<z.ZodObject<{
             to?: string | undefined;
         }>, "many">>;
         accountId: z.ZodOptional<z.ZodString>;
+        accountSplits: z.ZodOptional<z.ZodArray<z.ZodObject<{
+            accountId: z.ZodString;
+            amount: z.ZodNumber;
+            currency: z.ZodString;
+            from: z.ZodOptional<z.ZodEffects<z.ZodString, string, string>>;
+            to: z.ZodOptional<z.ZodEffects<z.ZodString, string, string>>;
+        }, "strict", z.ZodTypeAny, {
+            accountId: string;
+            amount: number;
+            currency: string;
+            from?: string | undefined;
+            to?: string | undefined;
+        }, {
+            accountId: string;
+            amount: number;
+            currency: string;
+            from?: string | undefined;
+            to?: string | undefined;
+        }>, "many">>;
         description: z.ZodOptional<z.ZodString>;
         id: z.ZodString;
         notes: z.ZodOptional<z.ZodString>;
@@ -1449,6 +1569,13 @@ export declare const ItemsDocSchema: z.ZodEffects<z.ZodObject<{
             from: string;
             to?: string | undefined;
         }[] | undefined;
+        accountSplits?: {
+            accountId: string;
+            amount: number;
+            currency: string;
+            from?: string | undefined;
+            to?: string | undefined;
+        }[] | undefined;
     }, {
         amount: number;
         status: "fixed" | "estimated";
@@ -1466,6 +1593,13 @@ export declare const ItemsDocSchema: z.ZodEffects<z.ZodObject<{
         schedule?: {
             amount: number;
             from: string;
+            to?: string | undefined;
+        }[] | undefined;
+        accountSplits?: {
+            accountId: string;
+            amount: number;
+            currency: string;
+            from?: string | undefined;
             to?: string | undefined;
         }[] | undefined;
     }>, z.ZodObject<{
@@ -1669,6 +1803,13 @@ export declare const ItemsDocSchema: z.ZodEffects<z.ZodObject<{
             from: string;
             to?: string | undefined;
         }[] | undefined;
+        accountSplits?: {
+            accountId: string;
+            amount: number;
+            currency: string;
+            from?: string | undefined;
+            to?: string | undefined;
+        }[] | undefined;
     } | {
         amount: number;
         status: "fixed" | "estimated";
@@ -1770,6 +1911,13 @@ export declare const ItemsDocSchema: z.ZodEffects<z.ZodObject<{
         schedule?: {
             amount: number;
             from: string;
+            to?: string | undefined;
+        }[] | undefined;
+        accountSplits?: {
+            accountId: string;
+            amount: number;
+            currency: string;
+            from?: string | undefined;
             to?: string | undefined;
         }[] | undefined;
     } | {
@@ -1880,6 +2028,13 @@ export declare const ItemsDocSchema: z.ZodEffects<z.ZodObject<{
             from: string;
             to?: string | undefined;
         }[] | undefined;
+        accountSplits?: {
+            accountId: string;
+            amount: number;
+            currency: string;
+            from?: string | undefined;
+            to?: string | undefined;
+        }[] | undefined;
     } | {
         amount: number;
         status: "fixed" | "estimated";
@@ -1985,6 +2140,13 @@ export declare const ItemsDocSchema: z.ZodEffects<z.ZodObject<{
         schedule?: {
             amount: number;
             from: string;
+            to?: string | undefined;
+        }[] | undefined;
+        accountSplits?: {
+            accountId: string;
+            amount: number;
+            currency: string;
+            from?: string | undefined;
             to?: string | undefined;
         }[] | undefined;
     } | {
@@ -2096,6 +2258,13 @@ export declare const ItemsDocSchema: z.ZodEffects<z.ZodObject<{
             from: string;
             to?: string | undefined;
         }[] | undefined;
+        accountSplits?: {
+            accountId: string;
+            amount: number;
+            currency: string;
+            from?: string | undefined;
+            to?: string | undefined;
+        }[] | undefined;
     } | {
         amount: number;
         status: "fixed" | "estimated";
@@ -2201,6 +2370,13 @@ export declare const ItemsDocSchema: z.ZodEffects<z.ZodObject<{
         schedule?: {
             amount: number;
             from: string;
+            to?: string | undefined;
+        }[] | undefined;
+        accountSplits?: {
+            accountId: string;
+            amount: number;
+            currency: string;
+            from?: string | undefined;
             to?: string | undefined;
         }[] | undefined;
     } | {
@@ -2964,7 +3140,9 @@ export type WarningCode = 'overdue' | 'overdueIncome' | 'possiblyPaid' | 'negati
 /** Some account is still below 0 after every automatic transfer: not enough money overall (one per run of days). */
  | 'insufficientFunds'
 /** The stored `accounts` configuration has options removed in 0.6.0 (listed in the message). */
- | 'deprecatedConfig';
+ | 'deprecatedConfig'
+/** The fixed `accountSplits` of a category override add up to more than the category's projected amount (one per item). */
+ | 'splitsExceedCategory';
 /** @deprecated Cause of the old `overdraft` warnings; not emitted since 0.6.0. */
 export type WarningCause = 'insufficientFunds' | 'notOperating' | 'noIncomeAccount';
 export interface Warning {
@@ -3099,7 +3277,7 @@ export interface AccountAssignment {
     label: string;
     accountId: string;
     accountName: string;
-    source: 'item' | 'config' | 'inferred' | 'default' | 'unassigned';
+    source: 'item' | 'config' | 'inferred' | 'default' | 'unassigned' | 'split';
 }
 /** Projected balance broken down by asset account. */
 export interface AccountBalances {

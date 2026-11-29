@@ -25,6 +25,10 @@ export type FlowEvent = {
     amount: number;
     category: string;
     itemAccountId?: string | undefined;
+    splits?: {
+        accountId: string;
+        amount: number;
+    }[] | undefined;
 } | {
     kind: 'payment';
     idx: number;

@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.7.0
+
+Funcionalidad nueva (partes fijas de una categoría pagadas desde otras cuentas), así que sube la minor.
+
+- `CategoryOverrideItem.accountSplits?`: lista de `{ accountId, amount (positivo), currency, from?, to? }` (entradas estrictas). Son partes fijas de la categoría que se pagan desde otras cuentas (solo afecta al saldo por cuenta); el resto va a la cuenta normal de la categoría (`accountId` del ítem, `categoryAccounts`, inferida o por defecto). Las tarjetas son destinos válidos. Caso típico: «Costos Bancarios» a 35 EUR, con ~4100 CLP desde BCI Visa y ~29 USD desde Wise USD, y el resto desde ABANCA TC.
+- Validación: `from` ≤ `to`; `from`/`to` de cada parte dentro de la ventana del override (misma regla que las entradas de `schedule`; sin ellos vale toda la ventana); no puede haber dos partes de la misma cuenta con meses solapados.
+- Solo cambia el desglose por cuenta: las filas de categoría, totales, valores, plan/real y `balance` son exactamente los mismos que sin partes. Cada parte se convierte a la moneda principal (sin tasa: aviso `missingRate` y esa parte se omite) y se escala con la misma fracción que tiene el valor proyectado del mes sobre el importe completo (mes actual: pendiente/plan, así las partes nunca superan lo proyectado). Se reparten por día como la categoría. Una cuenta no usable da `invalidAccountsConfig` y esa parte vuelve al resto.
+- Si las partes superan lo proyectado de la categoría: nuevo aviso `splitsExceedCategory` (uno por ítem, con el primer mes y cuántos meses), las partes se reducen en proporción y el resto es 0.
+- `assignments`: una entrada por parte con `source: 'split'` (nuevo valor de la unión), además de la entrada normal de la categoría para el resto.
+- La suma de las filas sigue siendo `balance` (`check` a 0). `FlowEvent` de tipo `variable` admite `splits` opcional (interno).
+
 ## 0.6.0
 
 Cambio incompatible: se eliminan opciones de configuración (en 0.x eso sube la minor).

@@ -38,7 +38,7 @@ const EPS = 0.005
 export type FlowEvent =
   | { kind: 'income'; idx: number; date: string; amount: number; accountId?: string | undefined }
   | { kind: 'bill'; idx: number; date: string; amount: number; billId: string; billName?: string | undefined; itemAccountId?: string | undefined }
-  | { kind: 'variable'; idx: number; amount: number; category: string; itemAccountId?: string | undefined }
+  | { kind: 'variable'; idx: number; amount: number; category: string; itemAccountId?: string | undefined; splits?: { accountId: string; amount: number }[] | undefined }
   | { kind: 'payment'; idx: number; date: string; amount: number; accountId?: string | undefined }
 
 export interface AccountBalancesInput {
@@ -306,11 +306,25 @@ export function computeAccountBalances(input: AccountBalancesInput): AccountBala
         ],
         categoryAccount.get(f.category),
       )
+      // Fixed parts paid from other accounts (already scaled and capped in compute.ts); an unusable account falls back into the remainder.
+      let rest = f.amount
+      const parts: { acc: string; amount: number }[] = []
+      for (const sp of f.splits ?? []) {
+        if (sp.amount === 0 || !usable(sp.accountId, `categoryOverride of ${f.category} accountSplits`)) continue
+        parts.push({ acc: sp.accountId, amount: sp.amount })
+        rest -= sp.amount
+        record('category', f.category, f.category, sp.accountId, 'split')
+      }
+      if (rest < 0) rest = 0
       record('category', f.category, f.category, acc, source)
       const start = f.idx === 0 ? today : firstDayOfMonth(months[f.idx]!)
       const end = lastDayOfMonth(months[f.idx]!)
       const days = dayDiff(start, end) + 1
-      for (let k = 0; k < days; k++) add(addDays(start, k), { phase: 'out', acc, delta: -f.amount / days })
+      for (let k = 0; k < days; k++) {
+        const d = addDays(start, k)
+        add(d, { phase: 'out', acc, delta: -(f.amount - parts.reduce((s, x) => s + x.amount, 0)) / days })
+        for (const x of parts) add(d, { phase: 'out', acc: x.acc, delta: -x.amount / days })
+      }
       monthFlow[f.idx]! -= f.amount
       continue
     }
@@ -724,7 +738,7 @@ export function computeAccountBalances(input: AccountBalancesInput): AccountBala
   })
 
   const KIND_ORDER = { bill: 0, category: 1 } as const
-  const SOURCE_ORDER: Record<AccountAssignment['source'], number> = { item: 0, config: 1, inferred: 2, default: 3, unassigned: 4 }
+  const SOURCE_ORDER: Record<AccountAssignment['source'], number> = { item: 0, config: 1, inferred: 2, default: 3, unassigned: 4, split: 5 }
   const assignments = [...assignmentMap.values()].sort(
     (a, b) =>
       KIND_ORDER[a.kind] - KIND_ORDER[b.kind] ||

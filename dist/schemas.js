@@ -153,6 +153,16 @@ export const IncomeItemSchema = z.object({
     schedule: z.array(IncomeScheduleEntrySchema).min(1).optional().describe(SCHEDULE_DESCRIPTION),
     paidJournals: z.array(z.string()).optional(),
 });
+/** Fixed part of a category override paid from another account (balance by account only). */
+export const AccountSplitSchema = z
+    .object({
+    accountId: z.string().min(1),
+    amount: positive,
+    currency: CurrencyCodeSchema,
+    from: MonthSchema.optional().describe('First month (YYYY-MM) of the split; default: the start of the override window'),
+    to: MonthSchema.optional().describe('Last month (YYYY-MM, inclusive); default: the end of the override window'),
+})
+    .strict();
 export const CategoryOverrideItemSchema = z.object({
     ...commonFields,
     kind: z.literal('categoryOverride'),
@@ -168,6 +178,11 @@ export const CategoryOverrideItemSchema = z.object({
         .min(1)
         .optional()
         .describe('Account this category is paid from in the months this item covers (balance by account)'),
+    accountSplits: z
+        .array(AccountSplitSchema)
+        .min(1)
+        .optional()
+        .describe("Fixed parts of this category paid from other accounts (balance by account only); the remainder goes to the category's normal account"),
     description: z.string().optional(),
 });
 const EXTENDS_BILL_DESCRIPTION = "Project occurrences inside this adjustment's window (from–until) with the bill's cadence and day even after the bill's end_date in Firefly; requires `until`";
@@ -269,6 +284,33 @@ function refineItem(item, ctx) {
             if (item.schedule) {
                 const hint = item.to === undefined ? ': the override has no `to` so it covers only its `from` month; set `to` (e.g. 2030-12)' : '';
                 refineSchedule(item.schedule, { start: item.from, end: item.to ?? item.from }, hint, issue);
+            }
+            if (item.accountSplits) {
+                const end = item.to ?? item.from;
+                item.accountSplits.forEach((sp, i) => {
+                    if (sp.to !== undefined && sp.from !== undefined && sp.to < sp.from)
+                        issue('split: to must be ≥ from', ['accountSplits', i, 'to']);
+                    if (sp.from !== undefined && sp.from < item.from)
+                        issue(`split starts before the override window (${item.from})`, ['accountSplits', i, 'from']);
+                    if (sp.from !== undefined && sp.from > end)
+                        issue(`split starts after the end of the override window (${end})`, ['accountSplits', i, 'from']);
+                    else if (sp.to !== undefined && sp.to > end)
+                        issue(`split ends after the end of the override window (${end})`, ['accountSplits', i, 'to']);
+                });
+                const range = (sp) => [sp.from ?? item.from, sp.to ?? end];
+                item.accountSplits.forEach((a, i) => {
+                    for (let j = 0; j < i; j++) {
+                        const b = item.accountSplits[j];
+                        if (a.accountId !== b.accountId)
+                            continue;
+                        const [af, at] = range(a);
+                        const [bf, bt] = range(b);
+                        if (at >= af && bt >= bf && af <= bt && bf <= at) {
+                            issue(`duplicate split for account ${a.accountId} with overlapping months`, ['accountSplits', i, 'accountId']);
+                            break;
+                        }
+                    }
+                });
             }
             break;
         case 'billAdjustment':

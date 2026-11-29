@@ -189,6 +189,18 @@ export const IncomeItemSchema = z.object({
 })
 export type IncomeItem = z.infer<typeof IncomeItemSchema>
 
+/** Fixed part of a category override paid from another account (balance by account only). */
+export const AccountSplitSchema = z
+  .object({
+    accountId: z.string().min(1),
+    amount: positive,
+    currency: CurrencyCodeSchema,
+    from: MonthSchema.optional().describe('First month (YYYY-MM) of the split; default: the start of the override window'),
+    to: MonthSchema.optional().describe('Last month (YYYY-MM, inclusive); default: the end of the override window'),
+  })
+  .strict()
+export type AccountSplit = z.infer<typeof AccountSplitSchema>
+
 export const CategoryOverrideItemSchema = z.object({
   ...commonFields,
   kind: z.literal('categoryOverride'),
@@ -206,6 +218,11 @@ export const CategoryOverrideItemSchema = z.object({
     .min(1)
     .optional()
     .describe('Account this category is paid from in the months this item covers (balance by account)'),
+  accountSplits: z
+    .array(AccountSplitSchema)
+    .min(1)
+    .optional()
+    .describe("Fixed parts of this category paid from other accounts (balance by account only); the remainder goes to the category's normal account"),
   description: z.string().optional(),
 })
 export type CategoryOverrideItem = z.infer<typeof CategoryOverrideItemSchema>
@@ -312,6 +329,28 @@ function refineItem(item: Item, ctx: z.RefinementCtx): void {
       if (item.schedule) {
         const hint = item.to === undefined ? ': the override has no `to` so it covers only its `from` month; set `to` (e.g. 2030-12)' : ''
         refineSchedule(item.schedule, { start: item.from, end: item.to ?? item.from }, hint, issue)
+      }
+      if (item.accountSplits) {
+        const end = item.to ?? item.from
+        item.accountSplits.forEach((sp, i) => {
+          if (sp.to !== undefined && sp.from !== undefined && sp.to < sp.from) issue('split: to must be ≥ from', ['accountSplits', i, 'to'])
+          if (sp.from !== undefined && sp.from < item.from) issue(`split starts before the override window (${item.from})`, ['accountSplits', i, 'from'])
+          if (sp.from !== undefined && sp.from > end) issue(`split starts after the end of the override window (${end})`, ['accountSplits', i, 'from'])
+          else if (sp.to !== undefined && sp.to > end) issue(`split ends after the end of the override window (${end})`, ['accountSplits', i, 'to'])
+        })
+        const range = (sp: AccountSplit): [string, string] => [sp.from ?? item.from, sp.to ?? end]
+        item.accountSplits.forEach((a, i) => {
+          for (let j = 0; j < i; j++) {
+            const b = item.accountSplits![j]!
+            if (a.accountId !== b.accountId) continue
+            const [af, at] = range(a)
+            const [bf, bt] = range(b)
+            if (at >= af && bt >= bf && af <= bt && bf <= at) {
+              issue(`duplicate split for account ${a.accountId} with overlapping months`, ['accountSplits', i, 'accountId'])
+              break
+            }
+          }
+        })
       }
       break
     case 'billAdjustment':
@@ -661,6 +700,8 @@ export type WarningCode =
   | 'insufficientFunds'
   /** The stored `accounts` configuration has options removed in 0.6.0 (listed in the message). */
   | 'deprecatedConfig'
+  /** The fixed `accountSplits` of a category override add up to more than the category's projected amount (one per item). */
+  | 'splitsExceedCategory'
 
 /** @deprecated Cause of the old `overdraft` warnings; not emitted since 0.6.0. */
 export type WarningCause = 'insufficientFunds' | 'notOperating' | 'noIncomeAccount'
@@ -805,7 +846,7 @@ export interface AccountAssignment {
   label: string
   accountId: string
   accountName: string
-  source: 'item' | 'config' | 'inferred' | 'default' | 'unassigned'
+  source: 'item' | 'config' | 'inferred' | 'default' | 'unassigned' | 'split'
 }
 
 /** Projected balance broken down by asset account. */

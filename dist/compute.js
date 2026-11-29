@@ -411,6 +411,34 @@ function runCore(today, data, config, items, horizonMonths, mode) {
         if (amount !== 0)
             variableCats.add(cat);
     const variableRows = [];
+    // Items whose fixed account splits exceeded the category: first month and number of months.
+    const splitExcess = new Map();
+    /** Fixed account parts of an override active in month `i`, scaled like the month's projected value and capped at it. */
+    const splitsFor = (o, i, v, full) => {
+        if (!o.accountSplits || v <= 0 || full <= 0)
+            return [];
+        const month = months[i];
+        const scale = v / full;
+        const parts = [];
+        for (const sp of o.accountSplits) {
+            if ((sp.from ?? o.from) > month || (sp.to ?? o.to ?? o.from) < month)
+                continue;
+            const a = toPrimary(sp.amount, sp.currency);
+            if (a === null)
+                continue;
+            parts.push({ accountId: sp.accountId, amount: a * scale });
+        }
+        const sum = parts.reduce((s, x) => s + x.amount, 0);
+        if (sum > v + 1e-9) {
+            const k = splitExcess.get(o.id);
+            if (k)
+                k.count++;
+            else
+                splitExcess.set(o.id, { month, count: 1 });
+            return parts.map((x) => ({ accountId: x.accountId, amount: (x.amount * v) / sum }));
+        }
+        return parts;
+    };
     for (const cat of variableCats) {
         const row = newRow(cat, cat, n);
         const slots = overrideAt.get(cat);
@@ -444,10 +472,27 @@ function runCore(today, data, config, items, horizonMonths, mode) {
             else if (v !== 0) {
                 addToRow(row, i, v);
             }
-            if (v !== 0)
-                flows.push({ kind: 'variable', idx: i, amount: v, category: cat, ...(o?.accountId ? { itemAccountId: o.accountId } : {}) });
+            if (v !== 0) {
+                const splits = o ? splitsFor(o, i, v, full) : [];
+                flows.push({
+                    kind: 'variable',
+                    idx: i,
+                    amount: v,
+                    category: cat,
+                    ...(o?.accountId ? { itemAccountId: o.accountId } : {}),
+                    ...(splits.length > 0 ? { splits } : {}),
+                });
+            }
         }
         variableRows.push(row);
+    }
+    for (const [itemId, { month, count }] of splitExcess) {
+        warnings.push({
+            code: 'splitsExceedCategory',
+            itemId,
+            month,
+            message: `accountSplits of ${itemId} exceed the projected amount of its category from ${month}${count > 1 ? ` (${count} months)` : ''}: splits scaled down and nothing left for the category's own account`,
+        });
     }
     variableRows.sort((a, b) => (meanOf.get(b.id) ?? 0) - (meanOf.get(a.id) ?? 0) || a.label.localeCompare(b.label));
     // ── Bills ──
