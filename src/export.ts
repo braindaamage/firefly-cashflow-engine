@@ -1,0 +1,86 @@
+import type { Item, ItemKind, ItemsDoc } from './schemas.js'
+
+export type ExportFormat = 'json' | 'markdown'
+
+const SECTIONS: { kind: ItemKind; title: string }[] = [
+  { kind: 'payment', title: 'Pagos previstos' },
+  { kind: 'income', title: 'Ingresos' },
+  { kind: 'categoryOverride', title: 'Ajustes de categoría' },
+  { kind: 'billAdjustment', title: 'Ajustes de suscripción' },
+]
+
+const HEADER = '| Fecha | Concepto | Importe | Moneda | Estado | Serie | Modelo/periodo | Notas |'
+const SEPARATOR = '|---|---|---:|---|---|---|---|---|'
+
+function esc(s: string | undefined | null): string {
+  return (s ?? '').replace(/\|/g, '\\|').replace(/\r?\n/g, ' ').trim()
+}
+
+function money(n: number): string {
+  return n.toFixed(2)
+}
+
+function sortDate(item: Item): string {
+  return item.kind === 'payment' || item.kind === 'income' ? item.date : item.from
+}
+
+function row(item: Item): string {
+  let date = ''
+  let concept = ''
+  let amount = ''
+  let currency = ''
+  let status: string = item.status
+  let series = ''
+  let tax = ''
+  switch (item.kind) {
+    case 'payment':
+      date = item.date
+      concept = item.description
+      amount = money(item.amount) + (item.range ? ` (${money(item.range.min)}–${money(item.range.max)})` : '')
+      currency = item.currency
+      if (item.status === 'partial' && item.paidAmount !== undefined) status += ` (pagado ${money(item.paidAmount)})`
+      series = item.series ? `${item.series.id} ${item.series.n}/${item.series.of}` : ''
+      tax = item.tax ? `${item.tax.model} ${item.tax.period}` : ''
+      if (item.debtGroup) concept += ` [${item.debtGroup}]`
+      break
+    case 'income':
+      date = item.date
+      concept = item.description
+      amount = money(item.amount)
+      currency = item.currency
+      if (item.repeat) {
+        series = `cada ${item.repeat.every}` + (item.repeat.until ? ` hasta ${item.repeat.until}` : '')
+      }
+      break
+    case 'categoryOverride':
+      date = item.to && item.to !== item.from ? `${item.from} – ${item.to}` : item.from
+      concept = item.category + (item.description ? ` — ${item.description}` : '')
+      amount = money(item.amount)
+      currency = item.currency
+      break
+    case 'billAdjustment':
+      date = item.until ? `${item.from} – ${item.until}` : `desde ${item.from}`
+      concept = (item.description ?? `Suscripción ${item.billId}`) + ` (bill ${item.billId})`
+      amount = money(item.amount) + (item.range ? ` (${money(item.range.min)}–${money(item.range.max)})` : '')
+      currency = item.currency ?? ''
+      if (item.provisional) status += ' (provisional)'
+      break
+  }
+  return `| ${[date, concept, amount, currency, status, series, tax, item.notes].map(esc).join(' | ')} |`
+}
+
+/** Exports the items document as JSON (the document as is) or Markdown (one table per kind, by date). */
+export function exportItems(doc: ItemsDoc, format: ExportFormat): string {
+  if (format === 'json') return JSON.stringify(doc, null, 2)
+  if (format !== 'markdown') throw new Error(`Unknown export format "${String(format)}"`)
+  const lines: string[] = ['# Entradas de la proyección', '', `rev ${doc.rev} · actualizado ${doc.updatedAt || '—'}`]
+  for (const { kind, title } of SECTIONS) {
+    const items = doc.items
+      .filter((i) => i.kind === kind)
+      .sort((a, b) => sortDate(a).localeCompare(sortDate(b)) || a.id.localeCompare(b.id))
+    if (items.length === 0) continue
+    lines.push('', `## ${title}`, '', HEADER, SEPARATOR, ...items.map(row))
+  }
+  if (doc.items.length === 0) lines.push('', '_Sin entradas._')
+  return lines.join('\n') + '\n'
+}
