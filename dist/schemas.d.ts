@@ -3940,6 +3940,22 @@ export interface AccountBalanceRow {
     minPrimary: number;
     /** Day of `minPrimary`, or null when the balance never drops below the starting one. */
     minDate: string | null;
+    /** Card detail, only on rows of kind `card`; every array is aligned with `months`. */
+    card?: CardDetail;
+}
+/** Card payments and deferred installments by month (card currency and primary currency, rounded to cents). */
+export interface CardDetail {
+    /** Card payments made in the month (actual amount transferred, after the cap at the debt and `paymentOverrides`), by pay date. */
+    payment: number[];
+    paymentPrimary: number[];
+    /** Part of those payments that is installment principal billed plus installment fees billed that month (never above the payment; 0 with the `fixed` rule). */
+    installments: number[];
+    installmentsPrimary: number[];
+    /** Deferred principal still pending at the end of the month (same as `remaining` of the debts row `cardInstallments:<id>`; 0 without plans). */
+    installmentsRemaining: number[];
+    installmentsRemainingPrimary: number[];
+    /** The card has some pending installment plan in the horizon. */
+    hasInstallments: boolean;
 }
 /** Internal transfer projected by the breakdown (does not change the total balance). */
 export interface ProjectedTransfer {

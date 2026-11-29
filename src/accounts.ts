@@ -402,6 +402,9 @@ export function computeAccountBalances(input: AccountBalancesInput): AccountBala
     return Math.max(0, debt - pending) + billed + (feeBilled.get(`${card.acc.id}|${payMonth}`) ?? 0)
   }
   const exceedWarned = new Set<string>()
+  // Per card: payments actually transferred and the installment part of them, by month (primary currency, unrounded).
+  const cardPaid = new Map<string, { payment: number[]; installments: number[] }>()
+  for (const card of cards) cardPaid.set(card.acc.id, { payment: months.map(() => 0), installments: months.map(() => 0) })
   const schedulePayment = (card: CardState, cut: string, debt: number): void => {
     const date = payDateAfter(cut, card.cfg.payDay)
     if (date < today || date > horizonEnd) return
@@ -625,7 +628,16 @@ export function computeAccountBalances(input: AccountBalancesInput): AccountBala
       else amount = due
       // Never pay more than the debt on the pay day (after the fee is charged): a stale plan cannot leave the card in credit.
       amount = Math.min(amount, debt)
-      if (amount > EPS) transfer(date, accOf(card.from), card.acc, amount, 'cardPayment')
+      if (amount > EPS) {
+        transfer(date, accOf(card.from), card.acc, amount, 'cardPayment')
+        const paid = cardPaid.get(card.acc.id)!
+        paid.payment[idx]! += amount
+        // Installment part: principal and fees billed in this payment's month, never more than what was paid (0 with the fixed rule).
+        if (card.cfg.rule === 'statement') {
+          const billed = pendingFrom(card, month).billed + (feeBilled.get(`${card.acc.id}|${month}`) ?? 0)
+          paid.installments[idx]! += Math.min(amount, billed)
+        }
+      }
       if (card.cfg.rule === 'fixed') {
         const after = Math.max(0, -card.acc.bal)
         if (after > card.lastDebt + EPS && !card.growingMonths.has(month)) {
@@ -813,6 +825,23 @@ export function computeAccountBalances(input: AccountBalancesInput): AccountBala
   const rows: AccountBalanceRow[] = finalRows.map((acc) => {
     const primaryEom = eomPrimary.get(acc)!
     const primaryMin = minPrimary.get(acc)!
+    let card: AccountBalanceRow['card']
+    const paid = cardPaid.get(acc.id)
+    if (acc.kind === 'card' && paid) {
+      const own = installments.filter((x) => x.cardAccountId === acc.id)
+      const remaining = months.map((m) => round2(own.filter((x) => x.month > m).reduce((s, x) => s + x.amount, 0)))
+      const perCard = (v: number[]): number[] => v.map((x) => round2(x / acc.factor))
+      const inst = paid.installments.map(round2)
+      card = {
+        payment: perCard(paid.payment),
+        paymentPrimary: paid.payment.map(round2),
+        installments: perCard(paid.installments),
+        installmentsPrimary: inst,
+        installmentsRemaining: perCard(remaining),
+        installmentsRemainingPrimary: remaining,
+        hasInstallments: own.some((x) => x.month <= months[n - 1]!),
+      }
+    }
     return {
       id: acc.id,
       name: acc.name,
@@ -826,6 +855,7 @@ export function computeAccountBalances(input: AccountBalancesInput): AccountBala
       minBeforeIncomePrimary: primaryMin,
       minPrimary: round2(acc.min),
       minDate: acc.minDate,
+      ...(card ? { card } : {}),
     }
   })
 

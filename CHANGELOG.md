@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.10.0
+
+Funcionalidad nueva (detalle de tarjeta por mes), así que sube la minor.
+
+- `AccountBalanceRow` gana `card?` (solo en las filas de tipo `card`), alineado con `months`, en la moneda de la tarjeta y en la principal (redondeo a céntimos): `payment` / `paymentPrimary`, `installments` / `installmentsPrimary`, `installmentsRemaining` / `installmentsRemainingPrimary` y `hasInstallments`. Nuevo tipo exportado `CardDetail`.
+- `payment`: suma de los pagos de la tarjeta (importe realmente transferido, tras el tope de la deuda y los `paymentOverrides`) cuya fecha de pago cae en cada mes.
+- `installments`: la parte de esos pagos que corresponde al principal de cuotas facturado ese mes más las comisiones de aplazamiento facturadas, sin superar nunca el pago (si el pago quedó limitado por la deuda, se limita igual). 0 sin planes o con la regla `fixed`.
+- `installmentsRemaining`: principal diferido pendiente al final de cada mes; coincide con `remaining` de la fila de deudas `cardInstallments:<cuenta>` (0 sin planes).
+- `hasInstallments`: la tarjeta tiene algún plan pendiente dentro del horizonte.
+- Sin cambios en el resto de cifras, avisos ni invariantes.
+
 ## 0.9.0
 
 Funcionalidad nueva (desglose del mínimo por cuenta), así que sube la minor.
