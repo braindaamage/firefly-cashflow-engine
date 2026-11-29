@@ -672,25 +672,52 @@ function runCore(
 
   // ── Debts ──
   const debts: Debt[] = []
-  for (const link of config.debtLinks) {
-    const liability = accountsById.get(link.liabilityId)
-    const bill = billsById.get(link.billId)
+  // Payments that pay down a liability (liabilityId), per month.
+  const liabilityPayments = new Map<string, { monthly: number[]; lastDate: string }>()
+  for (const p of payments) {
+    if (!p.liabilityId || p.status === 'paid') continue
+    const v = toPrimary(projectedAmount(p).main, p.currency)
+    if (v === null) continue
+    const idx = p.date >= today ? monthIndex(p.date) : 0
+    const entry = liabilityPayments.get(p.liabilityId) ?? { monthly: new Array<number>(n).fill(0), lastDate: p.date }
+    if (idx >= 0 && idx < n) entry.monthly[idx]! += v
+    if (p.date > entry.lastDate) entry.lastDate = p.date
+    liabilityPayments.set(p.liabilityId, entry)
+  }
+  const liabilityIds = [...new Set([...config.debtLinks.map((l) => l.liabilityId), ...liabilityPayments.keys()])]
+  for (const liabilityId of liabilityIds) {
+    const liability = accountsById.get(liabilityId)
     if (!liability) {
-      checkAccount(link.liabilityId)
+      checkAccount(liabilityId)
       continue
     }
-    if (!bill) {
-      warnings.push({
-        code: 'unknownBill',
-        message: `Debt link for liability ${liability.name} refers to bill ${link.billId}, which does not exist`,
-      })
-      continue
+    const links = config.debtLinks.filter((l) => l.liabilityId === liabilityId)
+    const monthly = new Array<number>(n).fill(0)
+    let projectedEndDate: string | undefined
+    for (const link of links) {
+      const bill = billsById.get(link.billId)
+      if (!bill) {
+        warnings.push({
+          code: 'unknownBill',
+          message: `Debt link for liability ${liability.name} refers to bill ${link.billId}, which does not exist`,
+        })
+        continue
+      }
+      const bm = billMonthly.get(bill.id) ?? []
+      for (let i = 0; i < n; i++) monthly[i]! += bm[i] ?? 0
+      if (bill.endDate && (!projectedEndDate || bill.endDate > projectedEndDate)) projectedEndDate = bill.endDate
     }
+    const extra = liabilityPayments.get(liabilityId)
+    if (extra) {
+      for (let i = 0; i < n; i++) monthly[i]! += extra.monthly[i]!
+      if (!projectedEndDate || extra.lastDate > projectedEndDate) projectedEndDate = extra.lastDate
+    }
+    // A liability only listed in debtLinks whose bills are all unknown has nothing to show.
+    if (!extra && links.every((l) => !billsById.has(l.billId))) continue
     const start =
       pcValue(liability.pcCurrentBalance, liability.currentBalance, liability.currency) ??
       toPrimary(liability.currentBalance, liability.currency)
     if (start === null) continue
-    const monthly = billMonthly.get(bill.id) ?? new Array<number>(n).fill(0)
     let rem = Math.abs(start)
     const remaining: number[] = []
     let payoffMonth: string | null = null
@@ -706,12 +733,12 @@ function runCore(
       startRemaining: round2(Math.abs(start)),
       remaining,
       payoffMonth,
-      ...(bill.endDate ? { projectedEndDate: bill.endDate } : {}),
+      ...(projectedEndDate ? { projectedEndDate } : {}),
     })
   }
   const groups = new Map<string, { date: string; amount: number }[]>()
   for (const p of payments) {
-    if (!p.debtGroup || p.status === 'paid') continue
+    if (!p.debtGroup || p.liabilityId || p.status === 'paid') continue
     const v = toPrimary(projectedAmount(p).main, p.currency)
     if (v === null) continue
     const list = groups.get(p.debtGroup) ?? []

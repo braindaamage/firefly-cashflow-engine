@@ -116,6 +116,7 @@ Función pura y determinista. Todos los importes de salida en moneda primaria, r
 
 ### 3.8 Deudas
 - `debtLinks`: por cada `{liabilityId, billId}`, saldo inicial = |pcCurrentBalance (o convertido)| del pasivo; cada ocurrencia proyectada de esa suscripción (con sus ajustes) lo reduce, mínimo 0. `remaining[m]` al cierre y `payoffMonth` = primer mes con remaining ≤ 0,005, o null si no llega dentro del horizonte (más `projectedEndDate` = endDate de la suscripción si existe).
+- `payment.liabilityId` (v0.1.5): los pagos no pagados con ese campo reducen la deuda del pasivo indicado en su mes (vencidos → mes en curso), junto con las suscripciones de `debtLinks`; no cuentan en `debtGroup`. `projectedEndDate` = la fecha más tardía entre el fin de la suscripción y esos pagos. Se considera pagada por debajo de 0,5 en moneda primaria.
 - `debtGroup` de pagos: por grupo, `remaining[m]` = suma de lo pendiente (importe proyectado) de las entradas no pagadas con fecha posterior al cierre del mes m; `payoffMonth` = mes de la última entrada pendiente; `startRemaining` = suma total pendiente hoy.
 
 ### 3.9 Necesidad por cuenta origen

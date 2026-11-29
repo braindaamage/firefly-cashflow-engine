@@ -12,7 +12,8 @@ export declare const POSSIBLY_PAID_DAYS = 5;
 /** Relative amount tolerance for `possiblyPaid`. */
 export declare const POSSIBLY_PAID_TOLERANCE = 0.02;
 /** Remaining debt at or below this is considered paid off. */
-export declare const PAYOFF_EPSILON = 0.005;
+/** A debt counts as paid off below this amount (primary currency): absorbs rounding between Firefly pc_* values and our own conversions. */
+export declare const PAYOFF_EPSILON = 0.5;
 /** Row label used for transactions without category. */
 export declare const UNCATEGORIZED = "(sin categor\u00EDa)";
 /** Destination/source account types treated as debt (never variable spending or income). */
@@ -118,6 +119,8 @@ export declare const PaymentItemSchema: z.ZodObject<{
         of: number;
     }>>;
     debtGroup: z.ZodOptional<z.ZodString>;
+    /** Liability this payment pays down (e.g. a balloon instalment); it reduces that liability's debt row instead of forming a group. */
+    liabilityId: z.ZodOptional<z.ZodString>;
     paidJournals: z.ZodOptional<z.ZodArray<z.ZodString, "many">>;
     paidAmount: z.ZodOptional<z.ZodNumber>;
     id: z.ZodString;
@@ -132,6 +135,7 @@ export declare const PaymentItemSchema: z.ZodObject<{
     currency: string;
     description: string;
     id: string;
+    liabilityId?: string | undefined;
     category?: string | undefined;
     sourceAccountId?: string | undefined;
     range?: {
@@ -162,6 +166,7 @@ export declare const PaymentItemSchema: z.ZodObject<{
     currency: string;
     description: string;
     id: string;
+    liabilityId?: string | undefined;
     category?: string | undefined;
     sourceAccountId?: string | undefined;
     range?: {
@@ -417,6 +422,8 @@ export declare const ItemSchema: z.ZodEffects<z.ZodDiscriminatedUnion<"kind", [z
         of: number;
     }>>;
     debtGroup: z.ZodOptional<z.ZodString>;
+    /** Liability this payment pays down (e.g. a balloon instalment); it reduces that liability's debt row instead of forming a group. */
+    liabilityId: z.ZodOptional<z.ZodString>;
     paidJournals: z.ZodOptional<z.ZodArray<z.ZodString, "many">>;
     paidAmount: z.ZodOptional<z.ZodNumber>;
     id: z.ZodString;
@@ -431,6 +438,7 @@ export declare const ItemSchema: z.ZodEffects<z.ZodDiscriminatedUnion<"kind", [z
     currency: string;
     description: string;
     id: string;
+    liabilityId?: string | undefined;
     category?: string | undefined;
     sourceAccountId?: string | undefined;
     range?: {
@@ -461,6 +469,7 @@ export declare const ItemSchema: z.ZodEffects<z.ZodDiscriminatedUnion<"kind", [z
     currency: string;
     description: string;
     id: string;
+    liabilityId?: string | undefined;
     category?: string | undefined;
     sourceAccountId?: string | undefined;
     range?: {
@@ -656,6 +665,7 @@ export declare const ItemSchema: z.ZodEffects<z.ZodDiscriminatedUnion<"kind", [z
     currency: string;
     description: string;
     id: string;
+    liabilityId?: string | undefined;
     category?: string | undefined;
     sourceAccountId?: string | undefined;
     range?: {
@@ -735,6 +745,7 @@ export declare const ItemSchema: z.ZodEffects<z.ZodDiscriminatedUnion<"kind", [z
     currency: string;
     description: string;
     id: string;
+    liabilityId?: string | undefined;
     category?: string | undefined;
     sourceAccountId?: string | undefined;
     range?: {
@@ -873,6 +884,8 @@ export declare const ItemsDocSchema: z.ZodEffects<z.ZodObject<{
             of: number;
         }>>;
         debtGroup: z.ZodOptional<z.ZodString>;
+        /** Liability this payment pays down (e.g. a balloon instalment); it reduces that liability's debt row instead of forming a group. */
+        liabilityId: z.ZodOptional<z.ZodString>;
         paidJournals: z.ZodOptional<z.ZodArray<z.ZodString, "many">>;
         paidAmount: z.ZodOptional<z.ZodNumber>;
         id: z.ZodString;
@@ -887,6 +900,7 @@ export declare const ItemsDocSchema: z.ZodEffects<z.ZodObject<{
         currency: string;
         description: string;
         id: string;
+        liabilityId?: string | undefined;
         category?: string | undefined;
         sourceAccountId?: string | undefined;
         range?: {
@@ -917,6 +931,7 @@ export declare const ItemsDocSchema: z.ZodEffects<z.ZodObject<{
         currency: string;
         description: string;
         id: string;
+        liabilityId?: string | undefined;
         category?: string | undefined;
         sourceAccountId?: string | undefined;
         range?: {
@@ -1112,6 +1127,7 @@ export declare const ItemsDocSchema: z.ZodEffects<z.ZodObject<{
         currency: string;
         description: string;
         id: string;
+        liabilityId?: string | undefined;
         category?: string | undefined;
         sourceAccountId?: string | undefined;
         range?: {
@@ -1191,6 +1207,7 @@ export declare const ItemsDocSchema: z.ZodEffects<z.ZodObject<{
         currency: string;
         description: string;
         id: string;
+        liabilityId?: string | undefined;
         category?: string | undefined;
         sourceAccountId?: string | undefined;
         range?: {
@@ -1275,6 +1292,7 @@ export declare const ItemsDocSchema: z.ZodEffects<z.ZodObject<{
         currency: string;
         description: string;
         id: string;
+        liabilityId?: string | undefined;
         category?: string | undefined;
         sourceAccountId?: string | undefined;
         range?: {
@@ -1358,6 +1376,7 @@ export declare const ItemsDocSchema: z.ZodEffects<z.ZodObject<{
         currency: string;
         description: string;
         id: string;
+        liabilityId?: string | undefined;
         category?: string | undefined;
         sourceAccountId?: string | undefined;
         range?: {
@@ -1443,6 +1462,7 @@ export declare const ItemsDocSchema: z.ZodEffects<z.ZodObject<{
         currency: string;
         description: string;
         id: string;
+        liabilityId?: string | undefined;
         category?: string | undefined;
         sourceAccountId?: string | undefined;
         range?: {
@@ -1526,6 +1546,7 @@ export declare const ItemsDocSchema: z.ZodEffects<z.ZodObject<{
         currency: string;
         description: string;
         id: string;
+        liabilityId?: string | undefined;
         category?: string | undefined;
         sourceAccountId?: string | undefined;
         range?: {

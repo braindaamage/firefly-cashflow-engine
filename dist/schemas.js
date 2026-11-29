@@ -14,7 +14,8 @@ export const POSSIBLY_PAID_DAYS = 5;
 /** Relative amount tolerance for `possiblyPaid`. */
 export const POSSIBLY_PAID_TOLERANCE = 0.02;
 /** Remaining debt at or below this is considered paid off. */
-export const PAYOFF_EPSILON = 0.005;
+/** A debt counts as paid off below this amount (primary currency): absorbs rounding between Firefly pc_* values and our own conversions. */
+export const PAYOFF_EPSILON = 0.5;
 /** Row label used for transactions without category. */
 export const UNCATEGORIZED = '(sin categoría)';
 /** Destination/source account types treated as debt (never variable spending or income). */
@@ -82,6 +83,8 @@ export const PaymentItemSchema = z.object({
         .refine((s) => s.n <= s.of, { message: 'series.n must be ≤ series.of' })
         .optional(),
     debtGroup: z.string().min(1).optional(),
+    /** Liability this payment pays down (e.g. a balloon instalment); it reduces that liability's debt row instead of forming a group. */
+    liabilityId: z.string().min(1).optional().describe("Firefly liability account this payment pays down; it reduces that liability's remaining debt"),
     paidJournals: z.array(z.string()).optional(),
     paidAmount: finite.optional(),
 });

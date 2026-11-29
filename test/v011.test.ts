@@ -195,3 +195,35 @@ describe('v0.1.3: readable series labels', () => {
     expect(seriesLabel(['Ab 1', 'Xy 2'])).toBeNull()
   })
 })
+
+describe('v0.1.5: payments with liabilityId pay down the liability', () => {
+  it('a balloon payment plus the linked bill take the liability to 0, with no separate group row', async () => {
+    const { account, bill, payment, data, config } = await import('./helpers.js')
+    const r = computeProjection({
+      today: '2026-11-29',
+      data: data({
+        accounts: [account({ id: 'L', name: 'BCI Préstamo 30', type: 'liabilities', currentBalance: -350, pcCurrentBalance: -350 })],
+        bills: [bill({ id: 'B', startDate: '2026-01-05', amountMin: 100, amountMax: 100, endDate: '2027-01-05' })],
+      }),
+      config: config({ horizonMonths: 4, debtLinks: [{ liabilityId: 'L', billId: 'B' }] }),
+      items: [payment({ id: 'cuoton', date: '2027-02-12', amount: 150, debtGroup: 'BCI Préstamo 30', liabilityId: 'L' })],
+    })
+    expect(r.debts).toHaveLength(1)
+    expect(r.debts[0]).toMatchObject({ id: 'liability:L', remaining: [250, 150, 50, 0, 0], payoffMonth: '2027-02', projectedEndDate: '2027-02-12' })
+  })
+
+  it('a liability with only liabilityId payments (no debtLink) still gets a row; unknown liability warns', async () => {
+    const { account, payment, data, config } = await import('./helpers.js')
+    const r = computeProjection({
+      today: '2026-11-29',
+      data: data({ accounts: [account({ id: 'L', name: 'Deuda', type: 'liabilities', currentBalance: -100, pcCurrentBalance: -100 })] }),
+      config: config({ horizonMonths: 2 }),
+      items: [
+        payment({ id: 'a', date: '2026-12-10', amount: 100, liabilityId: 'L' }),
+        payment({ id: 'b', date: '2026-12-10', amount: 5, liabilityId: 'ZZ' }),
+      ],
+    })
+    expect(r.debts.map((d) => [d.id, d.payoffMonth])).toEqual([['liability:L', '2026-12']])
+    expect(r.warnings.some((w) => w.code === 'unknownAccount')).toBe(true)
+  })
+})

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.5
+
+- `payment.liabilityId`: el pago reduce la deuda de ese pasivo (además de las suscripciones de `debtLinks`) y no forma una fila de grupo aparte. Un pasivo con solo pagos así también tiene fila. Caso real: cuotón final del Préstamo 30.
+- `PAYOFF_EPSILON` pasa de 0,005 a 0,5 (moneda primaria) para absorber el redondeo entre los `pc_*` de Firefly y las conversiones propias.
+
 ## 0.1.4
 
 - Suscripciones del mes en curso ya vencidas y sin pago vinculado: se cuentan en el mes en curso (antes desaparecían) con el aviso nuevo `overdueBill`. La fecha esperada de Firefly suele ir unos días antes del cargo real (TGSS esperada el 28, cobrada el 30).
