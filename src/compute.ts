@@ -35,6 +35,7 @@ import type {
   Range,
   RangeMode,
   RateUsed,
+  ScheduleEntryLike,
   Row,
   Section,
   Warning,
@@ -174,6 +175,13 @@ interface CellAcc {
   estimated: boolean
   itemIds: string[]
   dates: string[]
+  scheduleFrom: string[]
+}
+
+/** The schedule entry covering `month` (YYYY-MM), if any; an entry without `to` is open-ended. */
+export function scheduleEntryFor<E extends ScheduleEntryLike>(schedule: readonly E[] | undefined, month: string): E | undefined {
+  if (!schedule) return undefined
+  return schedule.find((e) => month >= e.from && (e.to === undefined || month <= e.to))
 }
 
 interface RowAcc {
@@ -192,11 +200,11 @@ function addToRow(
   row: RowAcc,
   idx: number,
   value: number,
-  opts: { range?: { min: number; max: number }; itemId?: string; date?: string; estimated?: boolean; manual?: boolean } = {},
+  opts: { range?: { min: number; max: number }; itemId?: string; date?: string; estimated?: boolean; manual?: boolean; scheduleFrom?: string } = {},
 ): void {
   let c = row.cells[idx]
   if (!c) {
-    c = { value: 0, min: 0, max: 0, hasRange: false, manual: false, estimated: false, itemIds: [], dates: [] }
+    c = { value: 0, min: 0, max: 0, hasRange: false, manual: false, estimated: false, itemIds: [], dates: [], scheduleFrom: [] }
     row.cells[idx] = c
   }
   c.value += value
@@ -212,6 +220,7 @@ function addToRow(
   if (opts.estimated) c.estimated = true
   if (opts.itemId && !c.itemIds.includes(opts.itemId)) c.itemIds.push(opts.itemId)
   if (opts.date) c.dates.push(opts.date)
+  if (opts.scheduleFrom && !c.scheduleFrom.includes(opts.scheduleFrom)) c.scheduleFrom.push(opts.scheduleFrom)
 }
 
 function finalizeRow(row: RowAcc): Row {
@@ -227,6 +236,7 @@ function finalizeRow(row: RowAcc): Row {
       if (c.hasRange) cell.range = { min: round2(c.min), max: round2(c.max) }
       if (c.itemIds.length) cell.itemIds = [...c.itemIds]
       if (c.dates.length) cell.dates = [...c.dates].sort()
+      if (c.scheduleFrom.length) cell.scheduleFrom = [...c.scheduleFrom]
       return Object.keys(cell).length ? cell : null
     }),
   }
@@ -413,9 +423,15 @@ function runCore(
       const frac = i === 0 ? remainingFraction : 1
       const o = slots?.[i]
       if (o) {
-        const v = toPrimary(o.amount, o.currency)
+        const entry = scheduleEntryFor(o.schedule, months[i]!)
+        const v = toPrimary(entry?.amount ?? o.amount, o.currency)
         row.currencies.add(o.currency)
-        addToRow(row, i, (v ?? 0) * frac, { manual: true, itemId: o.id, estimated: o.status === 'estimated' })
+        addToRow(row, i, (v ?? 0) * frac, {
+          manual: true,
+          itemId: o.id,
+          estimated: o.status === 'estimated',
+          ...(entry ? { scheduleFrom: entry.from } : {}),
+        })
       } else if (modeOf(cat) === 'average') {
         const mean = meanOf.get(cat) ?? 0
         if (mean !== 0) addToRow(row, i, mean * frac)
@@ -497,14 +513,19 @@ function runCore(
       }
       if (winner) {
         const cur = winner.currency ?? bill.currency
-        const v = toPrimary(pickRange(winner.amount, winner.range, mode), cur)
+        // A covering schedule entry replaces both amount and range (the item's range is not inherited).
+        const entry = scheduleEntryFor(winner.schedule, monthOf(date))
+        const wAmount = entry?.amount ?? winner.amount
+        const wRange = entry ? entry.range : winner.range
+        const v = toPrimary(pickRange(wAmount, wRange, mode), cur)
         if (v === null) continue
         const f = factorOf(cur) ?? 0
         addToRow(row, idx, v, {
           date,
           itemId: winner.id,
           estimated: winner.status === 'estimated' || winner.provisional === true,
-          ...(winner.range ? { range: { min: winner.range.min * f, max: winner.range.max * f } } : {}),
+          ...(wRange ? { range: { min: wRange.min * f, max: wRange.max * f } } : {}),
+          ...(entry ? { scheduleFrom: entry.from } : {}),
         })
         monthly[idx]! += v
       } else {
@@ -626,10 +647,16 @@ function runCore(
     }
     for (const { date, idx } of dates) {
       if (idx < 0) continue
-      const v = toPrimary(inc.amount, inc.currency)
+      const entry = inc.repeat ? scheduleEntryFor(inc.schedule, monthOf(date)) : undefined
+      const v = toPrimary(entry?.amount ?? inc.amount, inc.currency)
       if (v === null) continue
       incomeOccurrencesCount++
-      addToRow(row, idx, v, { itemId: inc.id, date, estimated: inc.status === 'estimated' })
+      addToRow(row, idx, v, {
+        itemId: inc.id,
+        date,
+        estimated: inc.status === 'estimated',
+        ...(entry ? { scheduleFrom: entry.from } : {}),
+      })
     }
     if (row.cells.some(Boolean)) incomeRows.push(row)
   }

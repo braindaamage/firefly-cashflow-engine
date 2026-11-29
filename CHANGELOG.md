@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.6
+
+- `schedule` opcional en `billAdjustment`, `categoryOverride` e `income` (con `repeat`): importes por tramo de meses dentro de un mismo ítem, `[{ from, to?, amount }]` (en `billAdjustment` cada tramo puede llevar su `range`, sin heredar el del ítem). Gana el tramo que cubre el mes; los meses sin tramo usan `amount`. Los tramos no se solapan, caben en la ventana del ítem y el que no lleva `to` llega al final de la ventana. En `income`, `schedule` sin `repeat` es un error. Caso real: suscripción a 167,24 hasta dic-2026, 60 durante 2027 y 70 desde 2028.
+- `Cell.scheduleFrom`: `from` de cada tramo aplicado en la celda, para ver qué tramo se usó.
+- `scheduleEntryFor(schedule, month)` exportada; la exportación a Markdown añade ` · tramos: …` al importe (JSON sin cambios).
 ## 0.1.5
 
 - `payment.liabilityId`: el pago reduce la deuda de ese pasivo (además de las suscripciones de `debtLinks`) y no forma una fila de grupo aparte. Un pasivo con solo pagos así también tiene fila. Caso real: cuotón final del Préstamo 30.

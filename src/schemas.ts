@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { isValidDate, isValidMonth } from './dates.js'
+import { isValidDate, isValidMonth, monthOf } from './dates.js'
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
@@ -71,6 +71,36 @@ export const RangeSchema = z
   .refine((r) => r.min <= r.max, { message: 'range.min must be ≤ range.max' })
 export type Range = z.infer<typeof RangeSchema>
 
+const SCHEDULE_DESCRIPTION =
+  "Amounts by month range inside this item's window: the entry covering the month wins; months no entry covers use `amount`. Entries must not overlap and must lie inside the item's window; an entry without `to` runs to the end of the window"
+
+const scheduleEntryFields = {
+  from: MonthSchema.describe('First month (YYYY-MM) of the stretch'),
+  to: MonthSchema.optional().describe('Last month (YYYY-MM, inclusive). If omitted the stretch runs to the end of the item window'),
+}
+
+/** Schedule entry of an income: amount positive. */
+export const IncomeScheduleEntrySchema = z.object({ ...scheduleEntryFields, amount: positive }).strict()
+export type IncomeScheduleEntry = z.infer<typeof IncomeScheduleEntrySchema>
+
+/** Schedule entry of a category override: amount nonnegative. */
+export const CategoryOverrideScheduleEntrySchema = z.object({ ...scheduleEntryFields, amount: finite.nonnegative() }).strict()
+export type CategoryOverrideScheduleEntry = z.infer<typeof CategoryOverrideScheduleEntrySchema>
+
+/** Schedule entry of a bill adjustment: amount positive, optional range. */
+export const BillAdjustmentScheduleEntrySchema = z.object({
+  ...scheduleEntryFields,
+  amount: positive,
+  range: RangeSchema.optional(),
+}).strict()
+export type BillAdjustmentScheduleEntry = z.infer<typeof BillAdjustmentScheduleEntrySchema>
+
+/** Minimal shape shared by every schedule entry (what `scheduleEntryFor` needs). */
+export interface ScheduleEntryLike {
+  from: string
+  to?: string | undefined
+}
+
 const commonFields = {
   id: ItemIdSchema,
   notes: z.string().optional(),
@@ -120,6 +150,7 @@ export const IncomeItemSchema = z.object({
       until: DateSchema.nullable().optional(),
     })
     .optional(),
+  schedule: z.array(IncomeScheduleEntrySchema).min(1).optional().describe(SCHEDULE_DESCRIPTION),
   paidJournals: z.array(z.string()).optional(),
 })
 export type IncomeItem = z.infer<typeof IncomeItemSchema>
@@ -135,6 +166,7 @@ export const CategoryOverrideItemSchema = z.object({
   ),
   amount: finite.nonnegative(),
   currency: CurrencyCodeSchema,
+  schedule: z.array(CategoryOverrideScheduleEntrySchema).min(1).optional().describe(SCHEDULE_DESCRIPTION),
   description: z.string().optional(),
 })
 export type CategoryOverrideItem = z.infer<typeof CategoryOverrideItemSchema>
@@ -150,9 +182,50 @@ export const BillAdjustmentItemSchema = z.object({
   currency: CurrencyCodeSchema.optional(),
   range: RangeSchema.optional(),
   provisional: z.boolean().optional(),
+  schedule: z.array(BillAdjustmentScheduleEntrySchema).min(1).optional().describe(SCHEDULE_DESCRIPTION),
   description: z.string().optional(),
 })
 export type BillAdjustmentItem = z.infer<typeof BillAdjustmentItemSchema>
+
+/**
+ * Validates a schedule: `to` ≥ `from`, entry range, no overlap and containment in the item window
+ * (`window.end` null = open-ended). `outsideHint` is appended to the out-of-window messages.
+ */
+function refineSchedule(
+  schedule: (ScheduleEntryLike & { amount: number; range?: Range | undefined })[],
+  window: { start: string; end: string | null },
+  outsideHint: string,
+  issue: (message: string, path: (string | number)[]) => void,
+): void {
+  schedule.forEach((e, i) => {
+    if (e.to !== undefined && e.to < e.from) issue('schedule entry: to must be ≥ from', ['schedule', i, 'to'])
+    if (e.range && (e.amount < e.range.min || e.amount > e.range.max)) {
+      issue('amount must be within range (min ≤ amount ≤ max)', ['schedule', i, 'amount'])
+    }
+    if (e.from < window.start) {
+      issue(`schedule entry starts before the item window (${window.start})${outsideHint}`, ['schedule', i, 'from'])
+    }
+    if (window.end !== null) {
+      if (e.from > window.end) {
+        issue(`schedule entry starts after the end of the item window (${window.end})${outsideHint}`, ['schedule', i, 'from'])
+      } else if (e.to !== undefined && e.to > window.end) {
+        issue(`schedule entry ends after the end of the item window (${window.end})${outsideHint}`, ['schedule', i, 'to'])
+      }
+    }
+  })
+  // An inverted entry is already reported; overlap messages on top of it would be misleading.
+  if (schedule.some((e) => e.to !== undefined && e.to < e.from)) return
+  const sorted = schedule.map((e, i) => ({ e, i })).sort((a, b) => a.e.from.localeCompare(b.e.from))
+  for (let k = 1; k < sorted.length; k++) {
+    const prev = sorted[k - 1]!.e
+    const cur = sorted[k]!
+    if (prev.to === undefined) {
+      issue('schedule entries overlap: an entry without `to` must be the last one', ['schedule', cur.i, 'from'])
+    } else if (cur.e.from <= prev.to) {
+      issue(`schedule entries overlap (${prev.from}–${prev.to} and ${cur.e.from})`, ['schedule', cur.i, 'from'])
+    }
+  }
+}
 
 function refineItem(item: Item, ctx: z.RefinementCtx): void {
   const issue = (message: string, path: (string | number)[]) =>
@@ -178,14 +251,29 @@ function refineItem(item: Item, ctx: z.RefinementCtx): void {
       if (item.repeat?.until && item.repeat.until < item.date) {
         issue('repeat.until must be ≥ date', ['repeat', 'until'])
       }
+      if (item.schedule) {
+        if (!item.repeat) issue('schedule requires repeat', ['schedule'])
+        else {
+          const end = item.repeat.until ? monthOf(item.repeat.until) : null
+          refineSchedule(item.schedule, { start: monthOf(item.date), end }, '', issue)
+        }
+      }
       break
     case 'categoryOverride':
       if (item.to !== undefined && item.to < item.from) issue('to must be ≥ from', ['to'])
+      if (item.schedule) {
+        const hint = item.to === undefined ? ': the override has no `to` so it covers only its `from` month; set `to` (e.g. 2030-12)' : ''
+        refineSchedule(item.schedule, { start: item.from, end: item.to ?? item.from }, hint, issue)
+      }
       break
     case 'billAdjustment':
       if (item.until !== undefined && item.until < item.from) issue('until must be ≥ from', ['until'])
       if (item.range && (item.amount < item.range.min || item.amount > item.range.max)) {
         issue('amount must be within range (min ≤ amount ≤ max)', ['amount'])
+      }
+      if (item.schedule) {
+        const end = item.until ? monthOf(item.until) : null
+        refineSchedule(item.schedule, { start: monthOf(item.from), end }, '', issue)
       }
       break
   }
@@ -380,6 +468,8 @@ export interface Cell {
   range?: { min: number; max: number }
   itemIds?: string[]
   dates?: string[]
+  /** `from` (YYYY-MM) of each schedule entry applied in this cell, so consumers can see which stretch applied. */
+  scheduleFrom?: string[]
 }
 
 export interface Row {

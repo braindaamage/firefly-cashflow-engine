@@ -112,13 +112,19 @@ export function incomeOccurrences(item, from, to) {
     }
     return out;
 }
+/** The schedule entry covering `month` (YYYY-MM), if any; an entry without `to` is open-ended. */
+export function scheduleEntryFor(schedule, month) {
+    if (!schedule)
+        return undefined;
+    return schedule.find((e) => month >= e.from && (e.to === undefined || month <= e.to));
+}
 function newRow(id, label, n, sortKey = '') {
     return { id, label, cells: new Array(n).fill(null), currencies: new Set(), sortKey };
 }
 function addToRow(row, idx, value, opts = {}) {
     let c = row.cells[idx];
     if (!c) {
-        c = { value: 0, min: 0, max: 0, hasRange: false, manual: false, estimated: false, itemIds: [], dates: [] };
+        c = { value: 0, min: 0, max: 0, hasRange: false, manual: false, estimated: false, itemIds: [], dates: [], scheduleFrom: [] };
         row.cells[idx] = c;
     }
     c.value += value;
@@ -139,6 +145,8 @@ function addToRow(row, idx, value, opts = {}) {
         c.itemIds.push(opts.itemId);
     if (opts.date)
         c.dates.push(opts.date);
+    if (opts.scheduleFrom && !c.scheduleFrom.includes(opts.scheduleFrom))
+        c.scheduleFrom.push(opts.scheduleFrom);
 }
 function finalizeRow(row) {
     const out = {
@@ -159,6 +167,8 @@ function finalizeRow(row) {
                 cell.itemIds = [...c.itemIds];
             if (c.dates.length)
                 cell.dates = [...c.dates].sort();
+            if (c.scheduleFrom.length)
+                cell.scheduleFrom = [...c.scheduleFrom];
             return Object.keys(cell).length ? cell : null;
         }),
     };
@@ -324,9 +334,15 @@ function runCore(today, data, config, items, horizonMonths, mode) {
             const frac = i === 0 ? remainingFraction : 1;
             const o = slots?.[i];
             if (o) {
-                const v = toPrimary(o.amount, o.currency);
+                const entry = scheduleEntryFor(o.schedule, months[i]);
+                const v = toPrimary(entry?.amount ?? o.amount, o.currency);
                 row.currencies.add(o.currency);
-                addToRow(row, i, (v ?? 0) * frac, { manual: true, itemId: o.id, estimated: o.status === 'estimated' });
+                addToRow(row, i, (v ?? 0) * frac, {
+                    manual: true,
+                    itemId: o.id,
+                    estimated: o.status === 'estimated',
+                    ...(entry ? { scheduleFrom: entry.from } : {}),
+                });
             }
             else if (modeOf(cat) === 'average') {
                 const mean = meanOf.get(cat) ?? 0;
@@ -411,7 +427,11 @@ function runCore(today, data, config, items, horizonMonths, mode) {
             }
             if (winner) {
                 const cur = winner.currency ?? bill.currency;
-                const v = toPrimary(pickRange(winner.amount, winner.range, mode), cur);
+                // A covering schedule entry replaces both amount and range (the item's range is not inherited).
+                const entry = scheduleEntryFor(winner.schedule, monthOf(date));
+                const wAmount = entry?.amount ?? winner.amount;
+                const wRange = entry ? entry.range : winner.range;
+                const v = toPrimary(pickRange(wAmount, wRange, mode), cur);
                 if (v === null)
                     continue;
                 const f = factorOf(cur) ?? 0;
@@ -419,7 +439,8 @@ function runCore(today, data, config, items, horizonMonths, mode) {
                     date,
                     itemId: winner.id,
                     estimated: winner.status === 'estimated' || winner.provisional === true,
-                    ...(winner.range ? { range: { min: winner.range.min * f, max: winner.range.max * f } } : {}),
+                    ...(wRange ? { range: { min: wRange.min * f, max: wRange.max * f } } : {}),
+                    ...(entry ? { scheduleFrom: entry.from } : {}),
                 });
                 monthly[idx] += v;
             }
@@ -553,11 +574,17 @@ function runCore(today, data, config, items, horizonMonths, mode) {
         for (const { date, idx } of dates) {
             if (idx < 0)
                 continue;
-            const v = toPrimary(inc.amount, inc.currency);
+            const entry = inc.repeat ? scheduleEntryFor(inc.schedule, monthOf(date)) : undefined;
+            const v = toPrimary(entry?.amount ?? inc.amount, inc.currency);
             if (v === null)
                 continue;
             incomeOccurrencesCount++;
-            addToRow(row, idx, v, { itemId: inc.id, date, estimated: inc.status === 'estimated' });
+            addToRow(row, idx, v, {
+                itemId: inc.id,
+                date,
+                estimated: inc.status === 'estimated',
+                ...(entry ? { scheduleFrom: entry.from } : {}),
+            });
         }
         if (row.cells.some(Boolean))
             incomeRows.push(row);

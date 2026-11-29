@@ -1,4 +1,4 @@
-import type { BillInput, CashflowConfig, IncomeItem, Item, ProjectionData, ProjectionResult, Range, RangeMode } from './schemas.js';
+import type { BillInput, CashflowConfig, IncomeItem, Item, ProjectionData, ProjectionResult, Range, RangeMode, ScheduleEntryLike } from './schemas.js';
 export interface ComputeInput {
     /** `YYYY-MM-DD`. */
     today: string;
@@ -28,6 +28,8 @@ export declare function mergeScenario(items: Item[], scenarioItems?: Item[]): It
 export declare function billOccurrences(bill: Pick<BillInput, 'startDate' | 'repeatFreq' | 'skip' | 'endDate'>, from: string, to: string): string[];
 /** Occurrences of a repeating income from `date` every 1/3/12 months up to `to` (inclusive). */
 export declare function incomeOccurrences(item: IncomeItem, from: string, to: string): string[];
+/** The schedule entry covering `month` (YYYY-MM), if any; an entry without `to` is open-ended. */
+export declare function scheduleEntryFor<E extends ScheduleEntryLike>(schedule: readonly E[] | undefined, month: string): E | undefined;
 /**
  * Computes the monthly cash-flow projection. Pure and deterministic: all
  * amounts are in the primary currency, rounded to 2 decimals only at the end.

@@ -15,6 +15,18 @@ function money(n) {
 function sortDate(item) {
     return item.kind === 'payment' || item.kind === 'income' ? item.date : item.from;
 }
+/** ` · tramos: 2027-01–2027-12 60.00; desde 2028-01 70.00` (empty without schedule). */
+function scheduleText(schedule) {
+    if (!schedule || schedule.length === 0)
+        return '';
+    const parts = [...schedule]
+        .sort((a, b) => a.from.localeCompare(b.from))
+        .map((e) => {
+        const span = e.to === undefined ? `desde ${e.from}` : `${e.from}–${e.to}`;
+        return `${span} ${money(e.amount)}${e.range ? ` (${money(e.range.min)}–${money(e.range.max)})` : ''}`;
+    });
+    return ` · tramos: ${parts.join('; ')}`;
+}
 function row(item) {
     let date = '';
     let concept = '';
@@ -39,7 +51,7 @@ function row(item) {
         case 'income':
             date = item.date;
             concept = item.description;
-            amount = money(item.amount);
+            amount = money(item.amount) + scheduleText(item.schedule);
             currency = item.currency;
             if (item.repeat) {
                 series = `cada ${item.repeat.every}` + (item.repeat.until ? ` hasta ${item.repeat.until}` : '');
@@ -48,13 +60,13 @@ function row(item) {
         case 'categoryOverride':
             date = item.to && item.to !== item.from ? `${item.from} – ${item.to}` : item.from;
             concept = item.category + (item.description ? ` — ${item.description}` : '');
-            amount = money(item.amount);
+            amount = money(item.amount) + scheduleText(item.schedule);
             currency = item.currency;
             break;
         case 'billAdjustment':
             date = item.until ? `${item.from} – ${item.until}` : `desde ${item.from}`;
             concept = (item.description ?? `Suscripción ${item.billId}`) + ` (bill ${item.billId})`;
-            amount = money(item.amount) + (item.range ? ` (${money(item.range.min)}–${money(item.range.max)})` : '');
+            amount = money(item.amount) + (item.range ? ` (${money(item.range.min)}–${money(item.range.max)})` : '') + scheduleText(item.schedule);
             currency = item.currency ?? '';
             if (item.provisional)
                 status += ' (provisional)';
