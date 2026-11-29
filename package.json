@@ -1,6 +1,6 @@
 {
   "name": "firefly-cashflow-engine",
-  "version": "0.4.1",
+  "version": "0.5.0",
   "description": "Shared monthly cash-flow projection engine for Firefly III (used by firefly-iii-mcp and firefly-iii-cost-explorer)",
   "type": "module",
   "main": "dist/index.js",

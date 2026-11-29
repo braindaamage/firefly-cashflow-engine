@@ -30,6 +30,7 @@ export const DEFAULT_CONFIG = {
   excludedCategories: ['Impuestos', 'Pago de Deudas', 'Autónomo', 'Transferencias'],
   subscriptionOnlyCategories: ['Casa', 'Internet y Telefonía', 'Suscripciones y Software', 'Seguros'],
   excludedAccountIds: [] as string[],
+  holidays: [] as string[],
   debtLinks: [] as { liabilityId: string; billId: string }[],
   fxOverrides: {} as Record<string, number>,
   rangeMode: 'mid' as 'min' | 'mid' | 'max',
@@ -54,6 +55,7 @@ export function defaultConfig(): CashflowConfig {
     excludedCategories: [...DEFAULT_CONFIG.excludedCategories],
     subscriptionOnlyCategories: [...DEFAULT_CONFIG.subscriptionOnlyCategories],
     excludedAccountIds: [],
+    holidays: [],
     debtLinks: [],
     fxOverrides: {},
     accounts: defaultAccountsConfig(),
@@ -161,6 +163,10 @@ export const IncomeItemSchema = z.object({
     .object({
       every: z.enum(['month', 'quarter', 'year']),
       until: DateSchema.nullable().optional(),
+      day: z
+        .literal('lastBusinessDay')
+        .optional()
+        .describe('Place each occurrence on the last business day (Mon–Fri, not a configured holiday) of its month instead of the day of `date`'),
     })
     .optional(),
   schedule: z.array(IncomeScheduleEntrySchema).min(1).optional().describe(SCHEDULE_DESCRIPTION),
@@ -462,6 +468,7 @@ export const CashflowConfigSchema = z.object({
   excludedCategories: z.array(z.string()),
   subscriptionOnlyCategories: z.array(z.string()),
   excludedAccountIds: z.array(z.string()),
+  holidays: z.array(DateSchema).default(() => []).describe('Non-business days for lastBusinessDay (e.g. bank holidays)'),
   debtLinks: z.array(DebtLinkSchema),
   fxOverrides: z.record(CurrencyCodeSchema, positive),
   rangeMode: RangeModeSchema,
@@ -546,6 +553,11 @@ export const CashflowConfigReadSchema = z
       ...DEFAULT_CONFIG.subscriptionOnlyCategories,
     ]),
     excludedAccountIds: CashflowConfigSchema.shape.excludedAccountIds.catch(() => []),
+    // Invalid entries are dropped one by one; a non-array gives [].
+    holidays: z
+      .array(z.unknown())
+      .catch(() => [])
+      .transform((xs) => xs.filter((x): x is string => typeof x === 'string' && isValidDate(x))),
     debtLinks: CashflowConfigSchema.shape.debtLinks.catch(() => []),
     fxOverrides: CashflowConfigSchema.shape.fxOverrides.catch(() => ({})),
     rangeMode: RangeModeSchema.catch(DEFAULT_CONFIG.rangeMode),
@@ -657,6 +669,7 @@ export type WarningCode =
   | 'overdraft'
   | 'cardDebtGrowing'
   | 'invalidAccountsConfig'
+  | 'shortBeforeIncome'
 
 /** Why an account goes negative (overdraft warnings). */
 /** `noIncomeAccount` means "no top-up source configured" (the code value is kept for back-compat). */
@@ -675,12 +688,12 @@ export interface Warning {
   /**
    * negativeBalance / negativeBalanceAtMax: balance at the end of `month`.
    * topUpNeeded: total transferred in the month; overdraft: minimum balance; cardDebtGrowing: debt after the payment
-   * (all in the primary currency).
+   * shortBeforeIncome: worst minimum of the run of months (all in the primary currency).
    */
   amount?: number
   /** topUpNeeded / overdraft / cardDebtGrowing / invalidAccountsConfig: account concerned. */
   accountId?: string
-  /** topUpNeeded / overdraft: first day of the month it happens; cardDebtGrowing: payment date. */
+  /** topUpNeeded / overdraft: first day of the month it happens; cardDebtGrowing: payment date; shortBeforeIncome: day of the worst minimum (absent when it is a month's opening balance). */
   date?: string
   message: string
 }
@@ -814,6 +827,20 @@ export interface AccountBalances {
   check: number[]
 }
 
+/**
+ * Lowest TOTAL balance (all accounts, primary currency) of each month before its main income
+ * (the largest single income flow of the month; earliest on ties). Without income that month,
+ * the minimum over the whole month and `incomeDate` is null. Candidates: the opening balance of
+ * the month (for the current month, today's starting position) and every end-of-day total of the
+ * days before `incomeDate` (the current month only from today).
+ */
+export interface MinBeforeIncome {
+  value: number[]
+  /** Day of the minimum; null when it is the opening balance. */
+  date: (string | null)[]
+  incomeDate: (string | null)[]
+}
+
 export interface ProjectionResult {
   months: string[]
   currency: CurrencyInfo
@@ -833,6 +860,8 @@ export interface ProjectionResult {
   currentMonth: CurrentMonth
   /** Projected balance by asset account at each month end, card payments, automatic top-ups. */
   accountBalances: AccountBalances
+  /** Per month (aligned with `months`): lowest total balance before the month's main income. */
+  minBeforeIncome: MinBeforeIncome
   warnings: Warning[]
   meta: {
     today: string

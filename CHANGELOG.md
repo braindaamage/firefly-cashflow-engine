@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.5.0
+
+Funcionalidad nueva (ingresos en el último día hábil, reserva hasta el próximo ingreso y mínimo antes del ingreso), así que sube la minor.
+
+- `repeat.day: 'lastBusinessDay'` en los ingresos recurrentes: cada ocurrencia cae en el último día hábil (lunes–viernes y que no esté en `holidays`) de su mes, en vez del día de `date`. Los meses del periodo se siguen contando desde el mes de `date` (cada 1/3/12 meses); `repeat.until` y la ventana desde/hasta se aplican a la fecha ya movida. Sin `day` todo sigue igual.
+- `holidays` en la configuración (lista de `YYYY-MM-DD`, por defecto `[]`; días no hábiles para `lastBusinessDay`). El esquema estricto rechaza fechas inválidas; la lectura tolerante descarta las entradas inválidas una a una. Las configuraciones guardadas siguen valiendo.
+- `incomeOccurrences(item, from, to, options?)` acepta `{ holidays }` como cuarto parámetro opcional (firma anterior compatible). Nuevos helpers exportados en `dates.ts`: `lastBusinessDay(month, holidays?)` y `dayOfWeek(date)`.
+- Reserva hasta el próximo ingreso: la reserva de una cuenta que sirve de fuente de recargas y para el excedente (sus propias salidas y los pagos de tarjeta que salen de ella) ya no termina siempre a fin de mes: llega hasta el día anterior al próximo ingreso hacia esa misma cuenta posterior al día (si cae dentro del horizonte); si no hay, hasta fin de mes como antes. Así una cuenta de ingresos cobrada el último día hábil conserva lo que paga el mes siguiente antes del próximo sueldo y nunca se queda en negativo por el excedente o una recarga. El `incomeBuffer` sigue siendo un extra opcional del excedente. Cambia los importes solo si la cuenta recibe ingresos futuros dentro del horizonte.
+- `ProjectionResult.minBeforeIncome` `{ value, date, incomeDate }` (alineado con `months`, moneda principal, redondeado): para cada mes, el saldo TOTAL mínimo (suma de todas las filas del libro, igual al saldo proyectado) antes del ingreso principal del mes, que es el mayor ingreso pendiente individual (a igualdad, el más temprano). Candidatos: el saldo de apertura del mes (el mes actual, la posición de hoy antes de los flujos de hoy) y el cierre de cada día estrictamente anterior a `incomeDate` (el mes actual, solo desde hoy). Sin ingreso ese mes, todo el mes y `incomeDate` null. `date` es el día del mínimo (null si es la apertura). También se calcula sin cuentas.
+- Nuevo aviso `shortBeforeIncome` cuando `value` < 0, agregado por racha de meses negativos consecutivos: mes de inicio de la racha, `amount` el peor valor y `date` su día. El texto detalla el primer mes y, si la racha sigue, «(also in N following months, worst X on DATE)».
+- La suma de las filas sigue siendo `balance` (`check` a 0); la salida no cambia salvo donde se configuran estas funciones y el campo y el aviso nuevos.
+- Revisión: la ventana de la reserva solo la marca el ingreso principal de cada mes de la cuenta (el mayor). Nunca termina antes de fin de mes, y se alarga hasta el día antes del ingreso principal del mes siguiente solo si existe. Un reembolso pequeño no la acorta, y un ingreso lejano (trimestral, anual, puntual) no la estira ni bloquea recargas. La exportación marca «último día hábil».
+
 ## 0.4.1
 
 - Arreglo: las recargas automáticas se ejecutan otra vez después del excedente del día. Una cuenta que se recarga desde la cuenta de excedente (p. ej. ABANCA solo desde Trade Republic) puede usar el excedente que llegó ese mismo día (sueldo el día 1, `surplusDay` 1 y cargos el día 1), sin un descubierto ficticio. Orden del día: ingresos, pagos de tarjeta, salidas, recargas, cortes, excedente y recargas otra vez. Los descubiertos se miden al final del día.

@@ -26,8 +26,15 @@ export declare function mergeScenario(items: Item[], scenarioItems?: Item[]): It
  * Unknown frequencies yield no occurrences.
  */
 export declare function billOccurrences(bill: Pick<BillInput, 'startDate' | 'repeatFreq' | 'skip' | 'endDate'>, from: string, to: string): string[];
-/** Occurrences of a repeating income from `date` every 1/3/12 months up to `to` (inclusive). */
-export declare function incomeOccurrences(item: IncomeItem, from: string, to: string): string[];
+/**
+ * Occurrences of a repeating income from `date` every 1/3/12 months up to `to` (inclusive).
+ * With `repeat.day: 'lastBusinessDay'` each period's month (still counted from the month of
+ * `date`) is mapped to its last business day (Mon–Fri, not in `options.holidays`); `until`
+ * and the `from`/`to` window then apply to the mapped date.
+ */
+export declare function incomeOccurrences(item: IncomeItem, from: string, to: string, options?: {
+    holidays?: readonly string[];
+}): string[];
 /** The schedule entry covering `month` (YYYY-MM), if any; an entry without `to` is open-ended. */
 export declare function scheduleEntryFor<E extends ScheduleEntryLike>(schedule: readonly E[] | undefined, month: string): E | undefined;
 /**

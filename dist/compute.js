@@ -1,4 +1,4 @@
-import { addDays, addMonthsClamped, addMonthsToMonth, dayDiff, firstDayOfMonth, isValidDate, lastDayOfMonth, monthDiff, monthOf, parseDate, } from './dates.js';
+import { addDays, addMonthsClamped, addMonthsToMonth, dayDiff, firstDayOfMonth, isValidDate, lastBusinessDay, lastDayOfMonth, monthDiff, monthOf, parseDate, } from './dates.js';
 import { computeAccountBalances } from './accounts.js';
 import { DEBT_ACCOUNT_TYPES, PAYOFF_EPSILON, POSSIBLY_PAID_DAYS, POSSIBLY_PAID_TOLERANCE, UNCATEGORIZED, } from './schemas.js';
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -95,16 +95,23 @@ function billOccurrencesAround(bill, curMonth, horizonEnd) {
     const to = afterMonth > horizonEnd ? afterMonth : horizonEnd;
     return billOccurrences(bill, from, to);
 }
-/** Occurrences of a repeating income from `date` every 1/3/12 months up to `to` (inclusive). */
-export function incomeOccurrences(item, from, to) {
+/**
+ * Occurrences of a repeating income from `date` every 1/3/12 months up to `to` (inclusive).
+ * With `repeat.day: 'lastBusinessDay'` each period's month (still counted from the month of
+ * `date`) is mapped to its last business day (Mon–Fri, not in `options.holidays`); `until`
+ * and the `from`/`to` window then apply to the mapped date.
+ */
+export function incomeOccurrences(item, from, to, options = {}) {
     if (!item.repeat)
         return item.date >= from && item.date <= to ? [item.date] : [];
     const step = item.repeat.every === 'month' ? 1 : item.repeat.every === 'quarter' ? 3 : 12;
     const limit = item.repeat.until && item.repeat.until < to ? item.repeat.until : to;
+    const lastBusiness = item.repeat.day === 'lastBusinessDay';
     const out = [];
     let k = Math.max(0, Math.floor(monthDiff(monthOf(item.date), monthOf(from)) / step) - 1);
     for (;;) {
-        const d = addMonthsClamped(item.date, k * step);
+        const raw = addMonthsClamped(item.date, k * step);
+        const d = lastBusiness ? lastBusinessDay(monthOf(raw), options.holidays ?? []) : raw;
         if (d > limit)
             break;
         if (d >= from)
@@ -746,7 +753,7 @@ function runCore(today, data, config, items, horizonMonths, mode) {
         row.currencies.add(inc.currency);
         // Plan: occurrences dated this month (any status) plus an overdue unreceived one rolled into it.
         if (inc.repeat) {
-            for (const d of incomeOccurrences(inc, curStart, curEnd)) {
+            for (const d of incomeOccurrences(inc, curStart, curEnd, { holidays: config.holidays })) {
                 const entry = scheduleEntryFor(inc.schedule, monthOf(d));
                 row.plan += toPrimary(entry?.amount ?? inc.amount, inc.currency) ?? 0;
             }
@@ -777,7 +784,7 @@ function runCore(today, data, config, items, horizonMonths, mode) {
             }
         }
         else {
-            for (const d of incomeOccurrences(inc, addDays(today, 1), horizonEnd))
+            for (const d of incomeOccurrences(inc, addDays(today, 1), horizonEnd, { holidays: config.holidays }))
                 dates.push({ date: d, idx: monthIndex(d) });
         }
         for (const { date, idx } of dates) {
@@ -1090,6 +1097,7 @@ function runCore(today, data, config, items, horizonMonths, mode) {
         incomeReference,
         categoryStats: rawStats.map((s) => ({ ...s, mean: round2(s.mean), median: round2(s.median) })),
         accountBalances: byAccount.accountBalances,
+        minBeforeIncome: byAccount.minBeforeIncome,
         warnings,
         historyMonthsUsed,
         historyRange,
@@ -1159,6 +1167,7 @@ export function computeProjection(input) {
         categoryStats: core.categoryStats,
         currentMonth: core.currentMonth,
         accountBalances: core.accountBalances,
+        minBeforeIncome: core.minBeforeIncome,
         warnings,
         meta: {
             today,

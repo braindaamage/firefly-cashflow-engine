@@ -5,6 +5,7 @@ import {
   dayDiff,
   firstDayOfMonth,
   isValidDate,
+  lastBusinessDay,
   lastDayOfMonth,
   monthDiff,
   monthOf,
@@ -35,6 +36,7 @@ import type {
   HistoryTransaction,
   IncomeItem,
   Item,
+  MinBeforeIncome,
   PaymentItem,
   ProjectionData,
   ProjectionResult,
@@ -155,15 +157,22 @@ function billOccurrencesAround(bill: BillInput, curMonth: string, horizonEnd: st
   return billOccurrences(bill, from, to)
 }
 
-/** Occurrences of a repeating income from `date` every 1/3/12 months up to `to` (inclusive). */
-export function incomeOccurrences(item: IncomeItem, from: string, to: string): string[] {
+/**
+ * Occurrences of a repeating income from `date` every 1/3/12 months up to `to` (inclusive).
+ * With `repeat.day: 'lastBusinessDay'` each period's month (still counted from the month of
+ * `date`) is mapped to its last business day (Mon–Fri, not in `options.holidays`); `until`
+ * and the `from`/`to` window then apply to the mapped date.
+ */
+export function incomeOccurrences(item: IncomeItem, from: string, to: string, options: { holidays?: readonly string[] } = {}): string[] {
   if (!item.repeat) return item.date >= from && item.date <= to ? [item.date] : []
   const step = item.repeat.every === 'month' ? 1 : item.repeat.every === 'quarter' ? 3 : 12
   const limit = item.repeat.until && item.repeat.until < to ? item.repeat.until : to
+  const lastBusiness = item.repeat.day === 'lastBusinessDay'
   const out: string[] = []
   let k = Math.max(0, Math.floor(monthDiff(monthOf(item.date), monthOf(from)) / step) - 1)
   for (;;) {
-    const d = addMonthsClamped(item.date, k * step)
+    const raw = addMonthsClamped(item.date, k * step)
+    const d = lastBusiness ? lastBusinessDay(monthOf(raw), options.holidays ?? []) : raw
     if (d > limit) break
     if (d >= from) out.push(d)
     k++
@@ -299,6 +308,7 @@ interface CoreResult {
   incomeReference: number | null
   categoryStats: CategoryStat[]
   accountBalances: AccountBalances
+  minBeforeIncome: MinBeforeIncome
   warnings: Warning[]
   historyMonthsUsed: number
   historyRange: { from: string; to: string }
@@ -818,7 +828,7 @@ function runCore(
     row.currencies.add(inc.currency)
     // Plan: occurrences dated this month (any status) plus an overdue unreceived one rolled into it.
     if (inc.repeat) {
-      for (const d of incomeOccurrences(inc, curStart, curEnd)) {
+      for (const d of incomeOccurrences(inc, curStart, curEnd, { holidays: config.holidays })) {
         const entry = scheduleEntryFor(inc.schedule, monthOf(d))
         row.plan += toPrimary(entry?.amount ?? inc.amount, inc.currency) ?? 0
       }
@@ -845,7 +855,7 @@ function runCore(
         })
       }
     } else {
-      for (const d of incomeOccurrences(inc, addDays(today, 1), horizonEnd)) dates.push({ date: d, idx: monthIndex(d) })
+      for (const d of incomeOccurrences(inc, addDays(today, 1), horizonEnd, { holidays: config.holidays })) dates.push({ date: d, idx: monthIndex(d) })
     }
     for (const { date, idx } of dates) {
       if (idx < 0) continue
@@ -1126,6 +1136,7 @@ function runCore(
     incomeReference,
     categoryStats: rawStats.map((s) => ({ ...s, mean: round2(s.mean), median: round2(s.median) })),
     accountBalances: byAccount.accountBalances,
+    minBeforeIncome: byAccount.minBeforeIncome,
     warnings,
     historyMonthsUsed,
     historyRange,
@@ -1198,6 +1209,7 @@ export function computeProjection(input: ComputeInput): ProjectionResult {
     categoryStats: core.categoryStats,
     currentMonth: core.currentMonth,
     accountBalances: core.accountBalances,
+    minBeforeIncome: core.minBeforeIncome,
     warnings,
     meta: {
       today,

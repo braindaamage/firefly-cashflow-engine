@@ -54,7 +54,7 @@ function row(item) {
             amount = money(item.amount) + scheduleText(item.schedule);
             currency = item.currency;
             if (item.repeat) {
-                series = `cada ${item.repeat.every}` + (item.repeat.until ? ` hasta ${item.repeat.until}` : '');
+                series = `cada ${item.repeat.every}` + (item.repeat.day === 'lastBusinessDay' ? ', último día hábil' : '') + (item.repeat.until ? ` hasta ${item.repeat.until}` : '');
             }
             break;
         case 'categoryOverride':

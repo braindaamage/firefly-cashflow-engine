@@ -27,6 +27,7 @@ export const DEFAULT_CONFIG = {
     excludedCategories: ['Impuestos', 'Pago de Deudas', 'Autónomo', 'Transferencias'],
     subscriptionOnlyCategories: ['Casa', 'Internet y Telefonía', 'Suscripciones y Software', 'Seguros'],
     excludedAccountIds: [],
+    holidays: [],
     debtLinks: [],
     fxOverrides: {},
     rangeMode: 'mid',
@@ -49,6 +50,7 @@ export function defaultConfig() {
         excludedCategories: [...DEFAULT_CONFIG.excludedCategories],
         subscriptionOnlyCategories: [...DEFAULT_CONFIG.subscriptionOnlyCategories],
         excludedAccountIds: [],
+        holidays: [],
         debtLinks: [],
         fxOverrides: {},
         accounts: defaultAccountsConfig(),
@@ -129,6 +131,10 @@ export const IncomeItemSchema = z.object({
         .object({
         every: z.enum(['month', 'quarter', 'year']),
         until: DateSchema.nullable().optional(),
+        day: z
+            .literal('lastBusinessDay')
+            .optional()
+            .describe('Place each occurrence on the last business day (Mon–Fri, not a configured holiday) of its month instead of the day of `date`'),
     })
         .optional(),
     schedule: z.array(IncomeScheduleEntrySchema).min(1).optional().describe(SCHEDULE_DESCRIPTION),
@@ -406,6 +412,7 @@ export const CashflowConfigSchema = z.object({
     excludedCategories: z.array(z.string()),
     subscriptionOnlyCategories: z.array(z.string()),
     excludedAccountIds: z.array(z.string()),
+    holidays: z.array(DateSchema).default(() => []).describe('Non-business days for lastBusinessDay (e.g. bank holidays)'),
     debtLinks: z.array(DebtLinkSchema),
     fxOverrides: z.record(CurrencyCodeSchema, positive),
     rangeMode: RangeModeSchema,
@@ -495,6 +502,11 @@ export const CashflowConfigReadSchema = z
         ...DEFAULT_CONFIG.subscriptionOnlyCategories,
     ]),
     excludedAccountIds: CashflowConfigSchema.shape.excludedAccountIds.catch(() => []),
+    // Invalid entries are dropped one by one; a non-array gives [].
+    holidays: z
+        .array(z.unknown())
+        .catch(() => [])
+        .transform((xs) => xs.filter((x) => typeof x === 'string' && isValidDate(x))),
     debtLinks: CashflowConfigSchema.shape.debtLinks.catch(() => []),
     fxOverrides: CashflowConfigSchema.shape.fxOverrides.catch(() => ({})),
     rangeMode: RangeModeSchema.catch(DEFAULT_CONFIG.rangeMode),

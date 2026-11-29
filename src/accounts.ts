@@ -18,6 +18,7 @@ import type {
   CardConfig,
   CashflowConfig,
   HistoryTransaction,
+  MinBeforeIncome,
   ProjectedTransfer,
   Warning,
 } from './schemas.js'
@@ -63,6 +64,7 @@ export interface AccountBalancesInput {
 
 export interface AccountBalancesOutput {
   accountBalances: AccountBalances
+  minBeforeIncome: MinBeforeIncome
   warnings: Warning[]
 }
 
@@ -443,7 +445,7 @@ export function computeAccountBalances(input: AccountBalancesInput): AccountBala
       }
     }
   }
-  /** Outflows assigned to `acc` dated after `date` up to `end` (card payments paid from it are estimated). */
+  /** Outflows assigned to `acc` dated after `date` up to `end` (inclusive) (card payments paid from it are estimated). */
   const reserveAfter = (acc: LedgerAccount, date: string, end: string): number => {
     let r = 0
     for (let d = addDays(date, 1); d <= end; d = addDays(d, 1)) {
@@ -460,11 +462,63 @@ export function computeAccountBalances(input: AccountBalancesInput): AccountBala
     return r
   }
 
-  /** What a source can give: its balance minus its own payments until `end` and, for the surplus account, its minimum. */
-  const availableFrom = (src: LedgerAccount, date: string, end: string): number => {
-    const minimum = src.id === surplusId ? (accCfg.surplusMinBalance ?? 0) * src.factor : 0
-    return Math.max(0, src.bal - reserveAfter(src, date, end) - minimum)
+  // Main income of each account per month: the day of its largest income flow that month (ties → earliest).
+  // Only these set the reserve window, so a small refund or a one-off interest payment does not move it.
+  const mainIncome = new Map<string, Map<string, { day: string; amount: number }>>()
+  for (const [d, list] of byDay) {
+    for (const e of list) {
+      if (e.phase !== 'income' || e.delta <= 0) continue
+      const perMonth = mainIncome.get(e.acc) ?? new Map<string, { day: string; amount: number }>()
+      const m = monthOf(d)
+      const cur = perMonth.get(m)
+      if (!cur || e.delta > cur.amount || (e.delta === cur.amount && d < cur.day)) perMonth.set(m, { day: d, amount: e.delta })
+      mainIncome.set(e.acc, perMonth)
+    }
   }
+  /**
+   * Last day covered by the reserve of `acc` at `date`: never before `monthEnd`; extended to the day before the
+   * account's next main income when that income falls in the following month (an account paid at the end of the
+   * month keeps what it owes until the next salary). Further incomes (quarterly, yearly, one-off) do not extend it.
+   */
+  const reserveEnd = (acc: LedgerAccount, date: string, monthEnd: string): string => {
+    const perMonth = mainIncome.get(acc.id)
+    if (!perMonth) return monthEnd
+    // This month's main income still ahead: it replenishes the account, so the month is enough.
+    const thisMonth = perMonth.get(monthOf(monthEnd))
+    if (thisMonth && thisMonth.day > date) return monthEnd
+    // Otherwise cover until the day before next month's main income (if any), never less than the month.
+    const next = perMonth.get(addMonthsToMonth(monthOf(monthEnd), 1))
+    if (!next) return monthEnd
+    const end = addDays(next.day, -1)
+    return end > monthEnd ? end : monthEnd
+  }
+
+  /** What a source can give: its balance minus its own payments until its reserve end and, for the surplus account, its minimum. */
+  const availableFrom = (src: LedgerAccount, date: string, monthEnd: string): number => {
+    const minimum = src.id === surplusId ? (accCfg.surplusMinBalance ?? 0) * src.factor : 0
+    return Math.max(0, src.bal - reserveAfter(src, date, reserveEnd(src, date, monthEnd)) - minimum)
+  }
+
+  // ── Minimum total balance before each month's main income ──
+  // incomeDate = day of the largest single income flow of the month (earliest on ties).
+  const incomeDate = new Array<string | null>(n).fill(null)
+  {
+    const best = new Array<number>(n).fill(0)
+    for (const f of input.flows) {
+      if (f.kind !== 'income' || f.idx < 0 || f.idx >= n || !(f.amount > 0)) continue
+      const d = f.date < today ? today : f.date
+      const cur = incomeDate[f.idx]!
+      if (cur === null || f.amount > best[f.idx]! || (f.amount === best[f.idx]! && d < cur)) {
+        incomeDate[f.idx] = d
+        best[f.idx] = f.amount
+      }
+    }
+  }
+  const totalNow = (): number => all.reduce((sum, a) => sum + a.bal, 0)
+  // Candidates: the opening balance of the month, then each end-of-day total strictly before incomeDate.
+  const minTotal = new Array<number>(n).fill(0)
+  const minTotalDate = new Array<string | null>(n).fill(null)
+  minTotal[0] = totalNow()
 
   let idx = 0
   for (let date = today; date <= horizonEnd; date = addDays(date, 1)) {
@@ -531,7 +585,7 @@ export function computeAccountBalances(input: AccountBalancesInput): AccountBala
       const end = lastDayOfMonth(month)
       const surplusDate = accCfg.surplusDay === undefined ? end : dayOf(month, accCfg.surplusDay)
       if (date === surplusDate) {
-        const amount = Math.max(0, incomeAcc.bal - reserveAfter(incomeAcc, date, end) - (accCfg.incomeBuffer ?? 0) * incomeAcc.factor)
+        const amount = Math.max(0, incomeAcc.bal - reserveAfter(incomeAcc, date, reserveEnd(incomeAcc, date, end)) - (accCfg.incomeBuffer ?? 0) * incomeAcc.factor)
         if (amount > EPS) transfer(date, incomeAcc, surplusAcc, amount, 'surplus')
       }
     }
@@ -584,6 +638,13 @@ export function computeAccountBalances(input: AccountBalancesInput): AccountBala
       }
     }
     if (date === lastDayOfMonth(month)) for (const acc of all) acc.eom[idx] = acc.bal
+    const total = totalNow()
+    const inc = incomeDate[idx]!
+    if ((inc === null || date < inc) && total < minTotal[idx]!) {
+      minTotal[idx] = total
+      minTotalDate[idx] = date
+    }
+    if (date === lastDayOfMonth(month) && idx + 1 < n) minTotal[idx + 1] = total
   }
 
   for (const t of topUps.values()) {
@@ -615,6 +676,35 @@ export function computeAccountBalances(input: AccountBalancesInput): AccountBala
       amount: round2(o.min),
       message: `${o.acc.name} goes negative on ${o.date} (minimum ${fmt(o.min / o.acc.factor)} ${o.acc.currency} on ${o.minDate}); ${o.endDate ? `back to ≥ 0 on ${o.endDate}` : 'still negative at the end of the horizon'}${o.suffix}`,
     })
+  }
+
+  const minBeforeIncome: MinBeforeIncome = { value: minTotal.map(round2), date: minTotalDate, incomeDate }
+  // One warning per run of consecutive months below zero: the first month in detail, the rest summarised.
+  for (let i = 0; i < n; i++) {
+    if (!(minBeforeIncome.value[i]! < 0)) continue
+    let j = i
+    while (j + 1 < n && minBeforeIncome.value[j + 1]! < 0) j++
+    const when = (k: number): string => (minBeforeIncome.date[k] ? `on ${minBeforeIncome.date[k]}` : 'at the start of the month')
+    const inc = minBeforeIncome.incomeDate[i]
+    let worst = i
+    let worstRest = -1
+    for (let k = i; k <= j; k++) {
+      if (minBeforeIncome.value[k]! < minBeforeIncome.value[worst]!) worst = k
+      if (k > i && (worstRest < 0 || minBeforeIncome.value[k]! < minBeforeIncome.value[worstRest]!)) worstRest = k
+    }
+    let message = `Not enough money ${inc ? `before the income of ${inc}` : `in ${months[i]} (no income that month)`}: short ${fmt(-minBeforeIncome.value[i]!)} ${primary} (minimum ${when(i)})`
+    if (j > i) {
+      message += ` (also in ${j - i} following month${j - i === 1 ? '' : 's'}, worst ${fmt(-minBeforeIncome.value[worstRest]!)} ${primary} ${when(worstRest)})`
+    }
+    const worstDate = minBeforeIncome.date[worst]
+    warnings.push({
+      code: 'shortBeforeIncome',
+      month: months[i]!,
+      amount: minBeforeIncome.value[worst]!,
+      ...(worstDate ? { date: worstDate } : {}),
+      message,
+    })
+    i = j
   }
 
   // ── Rows ──
@@ -683,5 +773,5 @@ export function computeAccountBalances(input: AccountBalancesInput): AccountBala
   )
   const outTransfers: ProjectedTransfer[] = transfers.map(({ raw, ...t }) => ({ ...t, amountPrimary: round2(raw) }))
 
-  return { accountBalances: { rows, transfers: outTransfers, check, assignments }, warnings }
+  return { accountBalances: { rows, transfers: outTransfers, check, assignments }, minBeforeIncome, warnings }
 }

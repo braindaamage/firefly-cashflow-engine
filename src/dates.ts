@@ -138,3 +138,22 @@ export function dayDiff(a: string, b: string): number {
 export function toDateOnly(s: string): string {
   return s.slice(0, 10)
 }
+
+/** Day of week of a `YYYY-MM-DD` date: 0 = Sunday … 6 = Saturday (1970-01-01 was a Thursday). */
+export function dayOfWeek(date: string): number {
+  return (((toEpochDays(date) + 4) % 7) + 7) % 7
+}
+
+/**
+ * Last business day of a `YYYY-MM` month: the last day that is Monday–Friday
+ * and not in `holidays` (`YYYY-MM-DD`). Steps back from the end of the month.
+ */
+export function lastBusinessDay(month: string, holidays: readonly string[] = []): string {
+  const skip = new Set(holidays)
+  let d = lastDayOfMonth(month)
+  for (;;) {
+    const dow = dayOfWeek(d)
+    if (dow !== 0 && dow !== 6 && !skip.has(d)) return d
+    d = addDays(d, -1)
+  }
+}

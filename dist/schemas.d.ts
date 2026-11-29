@@ -25,6 +25,7 @@ export declare const DEFAULT_CONFIG: {
     excludedCategories: string[];
     subscriptionOnlyCategories: string[];
     excludedAccountIds: string[];
+    holidays: string[];
     debtLinks: {
         liabilityId: string;
         billId: string;
@@ -280,12 +281,15 @@ export declare const IncomeItemSchema: z.ZodObject<{
     repeat: z.ZodOptional<z.ZodObject<{
         every: z.ZodEnum<["month", "quarter", "year"]>;
         until: z.ZodOptional<z.ZodNullable<z.ZodEffects<z.ZodString, string, string>>>;
+        day: z.ZodOptional<z.ZodLiteral<"lastBusinessDay">>;
     }, "strip", z.ZodTypeAny, {
         every: "month" | "quarter" | "year";
         until?: string | null | undefined;
+        day?: "lastBusinessDay" | undefined;
     }, {
         every: "month" | "quarter" | "year";
         until?: string | null | undefined;
+        day?: "lastBusinessDay" | undefined;
     }>>;
     schedule: z.ZodOptional<z.ZodArray<z.ZodObject<{
         amount: z.ZodNumber;
@@ -322,6 +326,7 @@ export declare const IncomeItemSchema: z.ZodObject<{
     repeat?: {
         every: "month" | "quarter" | "year";
         until?: string | null | undefined;
+        day?: "lastBusinessDay" | undefined;
     } | undefined;
     schedule?: {
         amount: number;
@@ -345,6 +350,7 @@ export declare const IncomeItemSchema: z.ZodObject<{
     repeat?: {
         every: "month" | "quarter" | "year";
         until?: string | null | undefined;
+        day?: "lastBusinessDay" | undefined;
     } | undefined;
     schedule?: {
         amount: number;
@@ -691,12 +697,15 @@ export declare const ItemSchema: z.ZodEffects<z.ZodDiscriminatedUnion<"kind", [z
     repeat: z.ZodOptional<z.ZodObject<{
         every: z.ZodEnum<["month", "quarter", "year"]>;
         until: z.ZodOptional<z.ZodNullable<z.ZodEffects<z.ZodString, string, string>>>;
+        day: z.ZodOptional<z.ZodLiteral<"lastBusinessDay">>;
     }, "strip", z.ZodTypeAny, {
         every: "month" | "quarter" | "year";
         until?: string | null | undefined;
+        day?: "lastBusinessDay" | undefined;
     }, {
         every: "month" | "quarter" | "year";
         until?: string | null | undefined;
+        day?: "lastBusinessDay" | undefined;
     }>>;
     schedule: z.ZodOptional<z.ZodArray<z.ZodObject<{
         amount: z.ZodNumber;
@@ -733,6 +742,7 @@ export declare const ItemSchema: z.ZodEffects<z.ZodDiscriminatedUnion<"kind", [z
     repeat?: {
         every: "month" | "quarter" | "year";
         until?: string | null | undefined;
+        day?: "lastBusinessDay" | undefined;
     } | undefined;
     schedule?: {
         amount: number;
@@ -756,6 +766,7 @@ export declare const ItemSchema: z.ZodEffects<z.ZodDiscriminatedUnion<"kind", [z
     repeat?: {
         every: "month" | "quarter" | "year";
         until?: string | null | undefined;
+        day?: "lastBusinessDay" | undefined;
     } | undefined;
     schedule?: {
         amount: number;
@@ -1002,6 +1013,7 @@ export declare const ItemSchema: z.ZodEffects<z.ZodDiscriminatedUnion<"kind", [z
     repeat?: {
         every: "month" | "quarter" | "year";
         until?: string | null | undefined;
+        day?: "lastBusinessDay" | undefined;
     } | undefined;
     schedule?: {
         amount: number;
@@ -1104,6 +1116,7 @@ export declare const ItemSchema: z.ZodEffects<z.ZodDiscriminatedUnion<"kind", [z
     repeat?: {
         every: "month" | "quarter" | "year";
         until?: string | null | undefined;
+        day?: "lastBusinessDay" | undefined;
     } | undefined;
     schedule?: {
         amount: number;
@@ -1307,12 +1320,15 @@ export declare const ItemsDocSchema: z.ZodEffects<z.ZodObject<{
         repeat: z.ZodOptional<z.ZodObject<{
             every: z.ZodEnum<["month", "quarter", "year"]>;
             until: z.ZodOptional<z.ZodNullable<z.ZodEffects<z.ZodString, string, string>>>;
+            day: z.ZodOptional<z.ZodLiteral<"lastBusinessDay">>;
         }, "strip", z.ZodTypeAny, {
             every: "month" | "quarter" | "year";
             until?: string | null | undefined;
+            day?: "lastBusinessDay" | undefined;
         }, {
             every: "month" | "quarter" | "year";
             until?: string | null | undefined;
+            day?: "lastBusinessDay" | undefined;
         }>>;
         schedule: z.ZodOptional<z.ZodArray<z.ZodObject<{
             amount: z.ZodNumber;
@@ -1349,6 +1365,7 @@ export declare const ItemsDocSchema: z.ZodEffects<z.ZodObject<{
         repeat?: {
             every: "month" | "quarter" | "year";
             until?: string | null | undefined;
+            day?: "lastBusinessDay" | undefined;
         } | undefined;
         schedule?: {
             amount: number;
@@ -1372,6 +1389,7 @@ export declare const ItemsDocSchema: z.ZodEffects<z.ZodObject<{
         repeat?: {
             every: "month" | "quarter" | "year";
             until?: string | null | undefined;
+            day?: "lastBusinessDay" | undefined;
         } | undefined;
         schedule?: {
             amount: number;
@@ -1618,6 +1636,7 @@ export declare const ItemsDocSchema: z.ZodEffects<z.ZodObject<{
         repeat?: {
             every: "month" | "quarter" | "year";
             until?: string | null | undefined;
+            day?: "lastBusinessDay" | undefined;
         } | undefined;
         schedule?: {
             amount: number;
@@ -1720,6 +1739,7 @@ export declare const ItemsDocSchema: z.ZodEffects<z.ZodObject<{
         repeat?: {
             every: "month" | "quarter" | "year";
             until?: string | null | undefined;
+            day?: "lastBusinessDay" | undefined;
         } | undefined;
         schedule?: {
             amount: number;
@@ -1827,6 +1847,7 @@ export declare const ItemsDocSchema: z.ZodEffects<z.ZodObject<{
         repeat?: {
             every: "month" | "quarter" | "year";
             until?: string | null | undefined;
+            day?: "lastBusinessDay" | undefined;
         } | undefined;
         schedule?: {
             amount: number;
@@ -1933,6 +1954,7 @@ export declare const ItemsDocSchema: z.ZodEffects<z.ZodObject<{
         repeat?: {
             every: "month" | "quarter" | "year";
             until?: string | null | undefined;
+            day?: "lastBusinessDay" | undefined;
         } | undefined;
         schedule?: {
             amount: number;
@@ -2041,6 +2063,7 @@ export declare const ItemsDocSchema: z.ZodEffects<z.ZodObject<{
         repeat?: {
             every: "month" | "quarter" | "year";
             until?: string | null | undefined;
+            day?: "lastBusinessDay" | undefined;
         } | undefined;
         schedule?: {
             amount: number;
@@ -2147,6 +2170,7 @@ export declare const ItemsDocSchema: z.ZodEffects<z.ZodObject<{
         repeat?: {
             every: "month" | "quarter" | "year";
             until?: string | null | undefined;
+            day?: "lastBusinessDay" | undefined;
         } | undefined;
         schedule?: {
             amount: number;
@@ -2421,6 +2445,7 @@ export declare const CashflowConfigSchema: z.ZodObject<{
     excludedCategories: z.ZodArray<z.ZodString, "many">;
     subscriptionOnlyCategories: z.ZodArray<z.ZodString, "many">;
     excludedAccountIds: z.ZodArray<z.ZodString, "many">;
+    holidays: z.ZodDefault<z.ZodArray<z.ZodEffects<z.ZodString, string, string>, "many">>;
     debtLinks: z.ZodArray<z.ZodObject<{
         liabilityId: z.ZodString;
         billId: z.ZodString;
@@ -2566,6 +2591,7 @@ export declare const CashflowConfigSchema: z.ZodObject<{
     excludedCategories: string[];
     subscriptionOnlyCategories: string[];
     excludedAccountIds: string[];
+    holidays: string[];
     debtLinks: {
         liabilityId: string;
         billId: string;
@@ -2611,6 +2637,7 @@ export declare const CashflowConfigSchema: z.ZodObject<{
     }[];
     fxOverrides: Record<string, number>;
     rangeMode: "mid" | "min" | "max";
+    holidays?: string[] | undefined;
     accounts?: {
         operatingAccountIds: string[];
         cards: {
@@ -2650,6 +2677,7 @@ export declare const CashflowConfigReadSchema: z.ZodCatch<z.ZodObject<{
     excludedCategories: z.ZodCatch<z.ZodArray<z.ZodString, "many">>;
     subscriptionOnlyCategories: z.ZodCatch<z.ZodArray<z.ZodString, "many">>;
     excludedAccountIds: z.ZodCatch<z.ZodArray<z.ZodString, "many">>;
+    holidays: z.ZodEffects<z.ZodCatch<z.ZodArray<z.ZodUnknown, "many">>, string[], unknown>;
     debtLinks: z.ZodCatch<z.ZodArray<z.ZodObject<{
         liabilityId: z.ZodString;
         billId: z.ZodString;
@@ -2773,6 +2801,7 @@ export declare const CashflowConfigReadSchema: z.ZodCatch<z.ZodObject<{
     excludedCategories: string[];
     subscriptionOnlyCategories: string[];
     excludedAccountIds: string[];
+    holidays: string[];
     debtLinks: {
         liabilityId: string;
         billId: string;
@@ -2812,6 +2841,7 @@ export declare const CashflowConfigReadSchema: z.ZodCatch<z.ZodObject<{
     excludedCategories?: unknown;
     subscriptionOnlyCategories?: unknown;
     excludedAccountIds?: unknown;
+    holidays?: unknown;
     debtLinks?: unknown;
     fxOverrides?: unknown;
     rangeMode?: unknown;
@@ -2891,7 +2921,7 @@ export interface ProjectionData {
         to: string;
     };
 }
-export type WarningCode = 'overdue' | 'overdueIncome' | 'possiblyPaid' | 'negativeBalance' | 'negativeBalanceAtMax' | 'noIncome' | 'noHistory' | 'missingRate' | 'unknownBill' | 'unknownAccount' | 'invalidBill' | 'staleRate' | 'overdueBill' | 'topUpNeeded' | 'overdraft' | 'cardDebtGrowing' | 'invalidAccountsConfig';
+export type WarningCode = 'overdue' | 'overdueIncome' | 'possiblyPaid' | 'negativeBalance' | 'negativeBalanceAtMax' | 'noIncome' | 'noHistory' | 'missingRate' | 'unknownBill' | 'unknownAccount' | 'invalidBill' | 'staleRate' | 'overdueBill' | 'topUpNeeded' | 'overdraft' | 'cardDebtGrowing' | 'invalidAccountsConfig' | 'shortBeforeIncome';
 /** Why an account goes negative (overdraft warnings). */
 /** `noIncomeAccount` means "no top-up source configured" (the code value is kept for back-compat). */
 export type WarningCause = 'insufficientFunds' | 'notOperating' | 'noIncomeAccount';
@@ -2908,12 +2938,12 @@ export interface Warning {
     /**
      * negativeBalance / negativeBalanceAtMax: balance at the end of `month`.
      * topUpNeeded: total transferred in the month; overdraft: minimum balance; cardDebtGrowing: debt after the payment
-     * (all in the primary currency).
+     * shortBeforeIncome: worst minimum of the run of months (all in the primary currency).
      */
     amount?: number;
     /** topUpNeeded / overdraft / cardDebtGrowing / invalidAccountsConfig: account concerned. */
     accountId?: string;
-    /** topUpNeeded / overdraft: first day of the month it happens; cardDebtGrowing: payment date. */
+    /** topUpNeeded / overdraft: first day of the month it happens; cardDebtGrowing: payment date; shortBeforeIncome: day of the worst minimum (absent when it is a month's opening balance). */
     date?: string;
     message: string;
 }
@@ -3037,6 +3067,19 @@ export interface AccountBalances {
     /** Per month: sum of the rows' `endOfMonthPrimary` minus `balance` (0 when consistent). */
     check: number[];
 }
+/**
+ * Lowest TOTAL balance (all accounts, primary currency) of each month before its main income
+ * (the largest single income flow of the month; earliest on ties). Without income that month,
+ * the minimum over the whole month and `incomeDate` is null. Candidates: the opening balance of
+ * the month (for the current month, today's starting position) and every end-of-day total of the
+ * days before `incomeDate` (the current month only from today).
+ */
+export interface MinBeforeIncome {
+    value: number[];
+    /** Day of the minimum; null when it is the opening balance. */
+    date: (string | null)[];
+    incomeDate: (string | null)[];
+}
 export interface ProjectionResult {
     months: string[];
     currency: CurrencyInfo;
@@ -3056,6 +3099,8 @@ export interface ProjectionResult {
     currentMonth: CurrentMonth;
     /** Projected balance by asset account at each month end, card payments, automatic top-ups. */
     accountBalances: AccountBalances;
+    /** Per month (aligned with `months`): lowest total balance before the month's main income. */
+    minBeforeIncome: MinBeforeIncome;
     warnings: Warning[];
     meta: {
         today: string;

@@ -38,3 +38,10 @@ export declare function addDays(date: string, n: number): string;
 export declare function dayDiff(a: string, b: string): number;
 /** Normalises Firefly ISO-8601 timestamps (`2026-04-15T00:00:00+02:00`) to `YYYY-MM-DD`. */
 export declare function toDateOnly(s: string): string;
+/** Day of week of a `YYYY-MM-DD` date: 0 = Sunday … 6 = Saturday (1970-01-01 was a Thursday). */
+export declare function dayOfWeek(date: string): number;
+/**
+ * Last business day of a `YYYY-MM` month: the last day that is Monday–Friday
+ * and not in `holidays` (`YYYY-MM-DD`). Steps back from the end of the month.
+ */
+export declare function lastBusinessDay(month: string, holidays?: readonly string[]): string;
