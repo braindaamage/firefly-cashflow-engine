@@ -129,6 +129,22 @@ export function computeAccountBalances(input) {
         configIssue(`accounts.${fundKey} ${fundId} is not an active, non-card asset account included in the balance and different from incomeAccountId: no fund account`, fundId);
         fundId = null;
     }
+    // fundedVia: destination → source (the fund or the income account). Bad entries are warned and ignored one by one.
+    const fundedViaIds = new Map();
+    for (const [dest, src] of Object.entries(accCfg.fundedVia ?? {})) {
+        const d = ledger.get(dest);
+        if (!d || d.kind === 'card') {
+            configIssue(`accounts.fundedVia["${dest}"]: ${dest} is not an active, non-card asset account included in the balance: ignored`, dest);
+        }
+        else if (src === dest) {
+            configIssue(`accounts.fundedVia["${dest}"]: the source must be different from the destination: ignored`, dest);
+        }
+        else if (src !== fundId && src !== incomeId) {
+            configIssue(`accounts.fundedVia["${dest}"]: source ${src} is not the (valid) fund account or income account: ignored`, dest);
+        }
+        else
+            fundedViaIds.set(dest, src);
+    }
     // Options removed in 0.6.0: accepted and ignored, one warning listing them.
     // Empty lists/objects and null were the old defaults: only a meaningful value is worth a warning.
     const meaningful = (v) => v !== undefined && v !== null && !(Array.isArray(v) && v.length === 0) && !(typeof v === 'object' && !Array.isArray(v) && Object.keys(v).length === 0);
@@ -501,12 +517,17 @@ export function computeAccountBalances(input) {
         const end = lastDayOfMonth(addMonthsToMonth(monthOf(date), 1));
         return end < horizonEnd ? end : horizonEnd;
     };
+    /** Sources of an account in fundedVia: only its configured one. */
+    const fundedSource = (acc) => {
+        const id = fundedViaIds.get(acc.id);
+        return id === undefined ? undefined : [ledger.get(id)];
+    };
     /** What a source can give at `date`: its balance above its own payments until `end`. */
     const availableFrom = (src, date, end) => Math.max(0, src.bal - reserveAfter(src, date, end));
     /** Moves up to `amount` to `to` from the sources in order (never from itself); returns what is still missing. */
-    const takeFromSources = (date, to, amount, end, reason) => {
+    const takeFromSources = (date, to, amount, end, reason, from = sources) => {
         let missing = amount;
-        for (const src of sources) {
+        for (const src of from) {
             if (missing <= EPS)
                 break;
             if (src === to)
@@ -622,26 +643,32 @@ export function computeAccountBalances(input) {
         //    Needs are served in date order (earliest first, then by account name), so when money is short an early
         //    payment is not starved by a later one; with enough money each account gets exactly its need.
         if (incomeAcc && allocationSet.has(date)) {
-            const curves = spending.map((acc) => ({ acc, curve: needCurve(acc, date, end), given: 0 }));
-            const days = curves[0]?.curve.length ?? 0;
-            for (let k = 0; k < days; k++) {
-                for (const c of curves) {
-                    const missing = c.curve[k] - c.given;
-                    if (missing <= EPS)
-                        continue;
-                    c.given += missing - takeFromSources(date, c.acc, missing, end, 'allocation');
+            // Needs are served by date within each group: first the accounts without fundedVia (income account, then fund),
+            // then, after the income residual has gone to the fund, the fundedVia accounts (only from their source).
+            const serve = (group) => {
+                const curves = group.map((acc) => ({ acc, curve: needCurve(acc, date, end), given: 0 }));
+                const days = curves[0]?.curve.length ?? 0;
+                for (let k = 0; k < days; k++) {
+                    for (const c of curves) {
+                        const missing = c.curve[k] - c.given;
+                        if (missing <= EPS)
+                            continue;
+                        c.given += missing - takeFromSources(date, c.acc, missing, end, 'allocation', fundedSource(c.acc));
+                    }
                 }
-            }
+            };
+            serve(spending.filter((a) => !fundedViaIds.has(a.id)));
             if (fundAcc) {
                 const residual = availableFrom(incomeAcc, date, end);
                 if (residual > EPS)
                     transfer(date, incomeAcc, fundAcc, residual, 'fund');
             }
+            serve(spending.filter((a) => fundedViaIds.has(a.id)));
         }
         // 6. cover: any non-card asset account below 0 takes from the income account, then the fund.
         for (const acc of coverOrder)
             if (acc.bal < -EPS)
-                takeFromSources(date, acc, -acc.bal, end, 'cover');
+                takeFromSources(date, acc, -acc.bal, end, 'cover', fundedSource(acc));
         // 7. minimums, total shortages and month ends
         for (const acc of all) {
             if (acc.bal < acc.min) {

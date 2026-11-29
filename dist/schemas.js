@@ -453,6 +453,10 @@ export const AccountsConfigSchema = z
         .min(1)
         .optional()
         .describe('Legacy alias of fundAccountId (used only when fundAccountId is absent)'),
+    fundedVia: z
+        .record(z.string().min(1))
+        .optional()
+        .describe('Destination account id → source account id (the fund account or the income account): the destination is always funded from that source only (allocation and cover), never from the income account by default'),
     defaultAccountId: z
         .string()
         .min(1)
@@ -515,6 +519,7 @@ const AccountsConfigReadSchema = z
     nonSpendingAccountIds: z.array(z.unknown()).catch(() => []).transform((xs) => xs.filter((x) => typeof x === 'string' && x.length > 0)),
     categoryAccounts: z.record(z.unknown()).catch(() => ({})).transform(validEntries),
     billAccounts: z.record(z.unknown()).catch(() => ({})).transform(validEntries),
+    fundedVia: z.record(z.unknown()).optional().catch(undefined).transform((m) => (m ? validEntries(m) : undefined)),
     // Deprecated (ignored since 0.6.0): kept as stored so the engine can say which ones to remove.
     operatingAccountIds: z.unknown().optional(),
     topUpSources: z.unknown().optional(),
@@ -546,6 +551,8 @@ const AccountsConfigReadSchema = z
         out.surplusAccountId = a.surplusAccountId;
     if (a.defaultAccountId !== undefined)
         out.defaultAccountId = a.defaultAccountId;
+    if (a.fundedVia !== undefined && Object.keys(a.fundedVia).length > 0)
+        out.fundedVia = a.fundedVia;
     for (const k of DEPRECATED_ACCOUNT_KEYS)
         if (a[k] !== undefined)
             out[k] = a[k];

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.14.0
+
+Funcionalidad nueva (cuentas financiadas desde el fondo), así que sube la minor.
+
+- Nuevo `accounts.fundedVia?: Record<string, string>` (cuenta destino → cuenta origen; en la práctica el fondo): el hecho «esta cuenta se financia siempre desde esa cuenta». El destino debe ser un activo del libro que no sea tarjeta y el origen debe ser la cuenta de fondo (o la de ingresos) válida y distinta del destino; si no, aviso `invalidAccountsConfig` y esa entrada se ignora. La lectura tolerante descarta las entradas malas una a una; las configuraciones antiguas se leen igual.
+- Orden del reparto en un día de reparto: (1) las cuentas que no están en `fundedVia` reciben su necesidad de la cuenta de ingresos (por encima de su reserva) y, si falta, del fondo, como hasta ahora; (2) el sobrante de la cuenta de ingresos va al fondo (`fund`); (3) las cuentas de `fundedVia` reciben su necesidad solo de su origen (por encima de la reserva de este), motivo `allocation`, sin recurrir a la cuenta de ingresos. La cobertura (`cover`) de esas cuentas también sale solo de su origen. Si el origen no alcanza, falta dinero y sale el aviso `insufficientFunds` de siempre. Dentro de cada grupo las necesidades se siguen atendiendo por fecha.
+- Solo cambia la ruta del dinero: con fondos suficientes los saldos de fin de mes son los mismos que sin `fundedVia`, y la invariante (suma de filas = `balance`, `check` a 0) se mantiene.
+
 ## 0.13.0
 
 Funcionalidad nueva (hitos de la proyección), así que sube la minor.
