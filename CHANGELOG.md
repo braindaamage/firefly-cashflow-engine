@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.9.0
+
+Funcionalidad nueva (desglose del mínimo por cuenta), así que sube la minor.
+
+- `AccountBalanceRow` gana `minBeforeIncomePrimary` y `minBeforeIncome` (moneda de la cuenta), alineados con `months`: el saldo de cada cuenta en el momento en que el TOTAL alcanzó `minBeforeIncome.value` de ese mes. Es la foto del saldo inicial del mes cuando ese es el mínimo, y la del cierre del día `minBeforeIncome.date` en caso contrario. Incluye las mismas filas que `accountBalances.rows` (tarjetas y `unassigned` si se muestra).
+- Invariante: por mes, la suma de `minBeforeIncomePrimary` de las filas es igual a `minBeforeIncome.value[i]` al céntimo. Se absorbe el residuo de redondeo (≤ 1 céntimo por fila) igual que en `endOfMonthPrimary` (en `unassigned` si se muestra, si no en la fila de mayor valor absoluto); una diferencia mayor queda visible.
+- Nuevo `accountBalances.checkMinBeforeIncome: number[]` (suma − valor por mes, debe ser 0).
+- Sin cambios en `minBeforeIncome`, en los avisos ni en el resto de cifras.
+
 ## 0.8.0
 
 Funcionalidad nueva (cuotas de tarjeta), así que sube la minor.

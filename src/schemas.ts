@@ -868,6 +868,13 @@ export interface AccountBalanceRow {
   endOfMonth: number[]
   /** Balance at the end of each month of `months`, in the primary currency. */
   endOfMonthPrimary: number[]
+  /**
+   * Balance of this account at the moment the TOTAL reached `minBeforeIncome.value` of each month, in the account
+   * currency (the opening balance when that is the minimum, the end-of-day balance of `minBeforeIncome.date` otherwise).
+   */
+  minBeforeIncome: number[]
+  /** Same as `minBeforeIncome`, in the primary currency. Over all rows it adds up to `minBeforeIncome.value`. */
+  minBeforeIncomePrimary: number[]
   /** Lowest end-of-day balance in the horizon (primary currency), never above `startPrimary`. */
   minPrimary: number
   /** Day of `minPrimary`, or null when the balance never drops below the starting one. */
@@ -912,6 +919,8 @@ export interface AccountBalances {
   assignments: AccountAssignment[]
   /** Per month: sum of the rows' `endOfMonthPrimary` minus `balance` (0 when consistent). */
   check: number[]
+  /** Per month: sum of the rows' `minBeforeIncomePrimary` minus `minBeforeIncome.value` (0 when consistent). */
+  checkMinBeforeIncome: number[]
 }
 
 /**

@@ -69,6 +69,7 @@ export function computeAccountBalances(input) {
             eom: new Array(n).fill(0),
             min: startPrimary,
             minDate: null,
+            minSnap: new Array(n).fill(0),
         });
     }
     const unassigned = {
@@ -82,6 +83,7 @@ export function computeAccountBalances(input) {
         eom: new Array(n).fill(0),
         min: 0,
         minDate: null,
+        minSnap: new Array(n).fill(0),
     };
     const accOf = (id) => ledger.get(id) ?? unassigned;
     /** First given candidate; unknown, excluded, inactive or liability accounts → unassigned. */
@@ -534,6 +536,12 @@ export function computeAccountBalances(input) {
     const minTotal = new Array(n).fill(0);
     const minTotalDate = new Array(n).fill(null);
     minTotal[0] = totalNow();
+    /** Records every account's balance as the one at the current minimum of month `i`. */
+    const snapshot = (i) => {
+        for (const a of all)
+            a.minSnap[i] = a.bal;
+    };
+    snapshot(0);
     const shortRuns = [];
     let openShort = null;
     const assets = [...ledger.values()].filter((a) => a.kind === 'asset');
@@ -646,9 +654,12 @@ export function computeAccountBalances(input) {
         if ((inc === null || date < inc) && total < minTotal[idx]) {
             minTotal[idx] = total;
             minTotalDate[idx] = date;
+            snapshot(idx);
         }
-        if (date === lastDayOfMonth(month) && idx + 1 < n)
+        if (date === lastDayOfMonth(month) && idx + 1 < n) {
             minTotal[idx + 1] = total;
+            snapshot(idx + 1);
+        }
     }
     // Runs that start in the same month as, or the month after, the previous one are merged into one warning.
     const merged = [];
@@ -725,7 +736,8 @@ export function computeAccountBalances(input) {
     const eomPrimary = new Map();
     for (const acc of [...ordered, unassigned])
         eomPrimary.set(acc, acc.eom.map(round2));
-    const showUnassigned = unassigned.eom.some((v) => round2(v) !== 0);
+    // Unassigned is shown when it holds money at a month end or at a month's minimum before income.
+    const showUnassigned = unassigned.eom.some((v) => round2(v) !== 0) || unassigned.minSnap.some((v) => round2(v) !== 0);
     // Rounding each row can leave a few cents against round2(balance): they go to unassigned when it is shown,
     // otherwise to the row with the largest balance that month.
     const check = [];
@@ -749,8 +761,25 @@ export function computeAccountBalances(input) {
         const total = finalRows.reduce((s, a) => s + eomPrimary.get(a)[i], 0);
         check.push(round2(total - round2(input.balance[i])));
     }
+    // Same for the balances at the minimum before income: they must add up to round2(minBeforeIncome.value).
+    const minPrimary = new Map();
+    for (const acc of finalRows)
+        minPrimary.set(acc, acc.minSnap.map(round2));
+    const checkMinBeforeIncome = [];
+    for (let i = 0; i < n; i++) {
+        const target = minBeforeIncome.value[i];
+        const residual = round2(target - finalRows.reduce((s, a) => s + minPrimary.get(a)[i], 0));
+        if (residual !== 0 && Math.abs(residual) <= 0.01 * (finalRows.length + 1) && finalRows.length > 0) {
+            const dest = finalUnassigned
+                ? unassigned
+                : ordered.reduce((m, a) => (Math.abs(minPrimary.get(a)[i]) > Math.abs(minPrimary.get(m)[i]) ? a : m), ordered[0]);
+            minPrimary.get(dest)[i] = round2(minPrimary.get(dest)[i] + residual);
+        }
+        checkMinBeforeIncome.push(round2(finalRows.reduce((s, a) => s + minPrimary.get(a)[i], 0) - target));
+    }
     const rows = finalRows.map((acc) => {
         const primaryEom = eomPrimary.get(acc);
+        const primaryMin = minPrimary.get(acc);
         return {
             id: acc.id,
             name: acc.name,
@@ -760,6 +789,8 @@ export function computeAccountBalances(input) {
             startPrimary: round2(acc.startPrimary),
             endOfMonth: primaryEom.map((v) => round2(v / acc.factor)),
             endOfMonthPrimary: primaryEom,
+            minBeforeIncome: primaryMin.map((v) => round2(v / acc.factor)),
+            minBeforeIncomePrimary: primaryMin,
             minPrimary: round2(acc.min),
             minDate: acc.minDate,
         };
@@ -772,5 +803,5 @@ export function computeAccountBalances(input) {
         SOURCE_ORDER[a.source] - SOURCE_ORDER[b.source] ||
         a.accountId.localeCompare(b.accountId));
     const outTransfers = transfers.map(({ raw, ...t }) => ({ ...t, amountPrimary: round2(raw) }));
-    return { accountBalances: { rows, transfers: outTransfers, check, assignments }, minBeforeIncome, warnings };
+    return { accountBalances: { rows, transfers: outTransfers, check, checkMinBeforeIncome, assignments }, minBeforeIncome, warnings };
 }
