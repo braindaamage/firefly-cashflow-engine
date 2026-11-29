@@ -40,6 +40,8 @@ export type FlowEvent =
   | { kind: 'bill'; idx: number; date: string; amount: number; billId: string; billName?: string | undefined; itemAccountId?: string | undefined }
   | { kind: 'variable'; idx: number; amount: number; category: string; itemAccountId?: string | undefined; splits?: { accountId: string; amount: number }[] | undefined }
   | { kind: 'payment'; idx: number; date: string; amount: number; accountId?: string | undefined }
+  /** One-off fee of a card installment plan, charged on the card on the pay day of month `idx` (new money). */
+  | { kind: 'cardFee'; idx: number; amount: number; cardAccountId: string }
 
 export interface AccountBalancesInput {
   today: string
@@ -50,6 +52,8 @@ export interface AccountBalancesInput {
   transactions: HistoryTransaction[]
   config: CashflowConfig
   flows: FlowEvent[]
+  /** Principal of the pending card installments, by payment month (primary currency). Already in the card balance: only moves when it is paid. */
+  installments?: { cardAccountId: string; month: string; amount: number }[]
   /** Unrounded net per month (what the flows must add up to). */
   net: number[]
   /** Unrounded balance per month. */
@@ -296,8 +300,29 @@ export function computeAccountBalances(input: AccountBalancesInput): AccountBala
     const k = `${kind}\u0000${key}\u0000${acc}\u0000${source}`
     if (!assignmentMap.has(k)) assignmentMap.set(k, { kind, key, label, accountId: acc, accountName: accOf(acc).name, source })
   }
+  // Card installment fees: charged on the card on its pay day (before the payment), and billed in that month's statement.
+  const feeCharges = new Map<string, { card: CardState; amount: number }[]>()
+  const feeBilled = new Map<string, number>()
   for (const f of input.flows) {
     if (f.idx < 0 || f.idx >= n || f.amount === 0) continue
+    if (f.kind === 'cardFee') {
+      const card = cards.find((c) => c.acc.id === f.cardAccountId)
+      const month = months[f.idx]!
+      if (card) {
+        const payDate = dayOf(month, card.cfg.payDay)
+        const date = payDate < today ? today : payDate
+        const list = feeCharges.get(date) ?? []
+        list.push({ card, amount: f.amount })
+        feeCharges.set(date, list)
+        feeBilled.set(`${card.acc.id}|${month}`, (feeBilled.get(`${card.acc.id}|${month}`) ?? 0) + f.amount)
+      } else {
+        // Card not modelled: the fee is an outflow of its ledger account (or unassigned).
+        const first = firstDayOfMonth(month)
+        add(first < today ? today : first, { phase: 'out', acc: ledger.has(f.cardAccountId) ? f.cardAccountId : UNASSIGNED_ACCOUNT, delta: -f.amount })
+      }
+      monthFlow[f.idx]! -= f.amount
+      continue
+    }
     if (f.kind === 'variable') {
       const { acc, source } = pick(
         [
@@ -355,9 +380,40 @@ export function computeAccountBalances(input: AccountBalancesInput): AccountBala
 
   // ── Card payments already decided by a cut before today ──
   const cardPayments = new Map<string, { card: CardState; due: number }[]>()
-  const schedulePayment = (card: CardState, cut: string, due: number): void => {
+  // Statement of the payment of month `payMonth`: the card debt minus the deferred principal still pending then (this
+  // month's included, it is added back below), plus the principal billed this month and the fees billed this month.
+  const installments = input.installments ?? []
+  const pendingFrom = (card: CardState, payMonth: string): { pending: number; billed: number } => {
+    let billed = 0
+    let pending = 0
+    for (const x of installments) {
+      if (x.cardAccountId !== card.acc.id || x.month < payMonth) continue
+      pending += x.amount
+      if (x.month === payMonth) billed += x.amount
+    }
+    return { pending, billed }
+  }
+  const statementDue = (card: CardState, debt: number, payMonth: string): number => {
+    const { pending, billed } = pendingFrom(card, payMonth)
+    return Math.max(0, debt - pending) + billed + (feeBilled.get(`${card.acc.id}|${payMonth}`) ?? 0)
+  }
+  const exceedWarned = new Set<string>()
+  const schedulePayment = (card: CardState, cut: string, debt: number): void => {
     const date = payDateAfter(cut, card.cfg.payDay)
     if (date < today || date > horizonEnd) return
+    const payMonth = monthOf(date)
+    const due = statementDue(card, debt, payMonth)
+    const pending = pendingFrom(card, payMonth).pending
+    if (card.cfg.rule === 'statement' && pending > debt + EPS && !exceedWarned.has(card.acc.id)) {
+      exceedWarned.add(card.acc.id)
+      warnings.push({
+        code: 'installmentsExceedDebt',
+        month: payMonth,
+        accountId: card.acc.id,
+        amount: round2(pending - debt),
+        message: `Card ${card.acc.name}: pending installment principal (${fmt(pending / card.acc.factor)} ${card.acc.currency}) at the cut of ${cut} is greater than the card debt (${fmt(debt / card.acc.factor)} ${card.acc.currency}): the payment is capped at the debt. Delete finished plans`,
+      })
+    }
     const list = cardPayments.get(date) ?? []
     list.push({ card, due })
     cardPayments.set(date, list)
@@ -430,7 +486,7 @@ export function computeAccountBalances(input: AccountBalancesInput): AccountBala
       if (override) r += override.amount * card.acc.factor
       // A fixed payment never exceeds the card's debt (same cap as the payment itself).
       else if (card.cfg.rule === 'fixed') r += Math.min((card.cfg.fixedAmount ?? 0) * card.acc.factor, Math.max(0, -card.acc.bal))
-      else r += cardPayments.get(d)?.find((p) => p.card === card)?.due ?? Math.max(0, -card.acc.bal)
+      else r += cardPayments.get(d)?.find((p) => p.card === card)?.due ?? statementDue(card, Math.max(0, -card.acc.bal), month)
     }
     return r
   }
@@ -549,7 +605,8 @@ export function computeAccountBalances(input: AccountBalancesInput): AccountBala
     const entries = byDay.get(date) ?? []
     // 1. income
     for (const e of entries) if (e.phase === 'income') accOf(e.acc).bal += e.delta
-    // 2. card payments
+    // 2. card payments (the fees of the installment plans are charged first, so the payment clears them)
+    for (const { card, amount } of feeCharges.get(date) ?? []) card.acc.bal -= amount
     for (const { card, due } of cardPayments.get(date) ?? []) {
       const debt = Math.max(0, -card.acc.bal)
       const override = card.cfg.paymentOverrides?.find((o) => o.month === month)
@@ -557,6 +614,8 @@ export function computeAccountBalances(input: AccountBalancesInput): AccountBala
       if (override) amount = override.amount * card.acc.factor
       else if (card.cfg.rule === 'fixed') amount = Math.min((card.cfg.fixedAmount ?? 0) * card.acc.factor, debt)
       else amount = due
+      // Never pay more than the debt on the pay day (after the fee is charged): a stale plan cannot leave the card in credit.
+      amount = Math.min(amount, debt)
       if (amount > EPS) transfer(date, accOf(card.from), card.acc, amount, 'cardPayment')
       if (card.cfg.rule === 'fixed') {
         const after = Math.max(0, -card.acc.bal)

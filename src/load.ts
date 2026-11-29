@@ -468,7 +468,7 @@ export async function loadProjectionData(options: LoadOptions): Promise<Projecti
   const needed = new Set<string>()
   for (const a of accounts) needed.add(a.currency)
   for (const b of billInputs) needed.add(b.currency)
-  for (const i of [...itemsDoc.items, ...(options.extraItems ?? [])]) if (i.currency) needed.add(i.currency)
+  for (const i of [...itemsDoc.items, ...(options.extraItems ?? [])]) if ('currency' in i && i.currency) needed.add(i.currency)
   for (const t of transactions) if (t.pcAmount === null) needed.add(t.currency)
   needed.delete(primary)
 

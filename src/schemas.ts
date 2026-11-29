@@ -253,6 +253,25 @@ export const BillAdjustmentItemSchema = z.object({
 export type BillAdjustmentItem = z.infer<typeof BillAdjustmentItemSchema>
 
 /**
+ * Pending installments of a credit-card purchase (or cash advance) that the bank deferred. The principal is already in
+ * the card balance (purchases are recorded in full): the item only changes WHEN the card debt is paid, plus a one-off fee.
+ */
+export const CardInstallmentsItemSchema = z.object({
+  ...commonFields,
+  kind: z.literal('cardInstallments'),
+  status: z.enum(['estimated', 'fixed']),
+  cardAccountId: z.string().min(1).describe('Firefly asset account of the card'),
+  description: z.string().min(1),
+  firstMonth: MonthSchema.describe('Month (YYYY-MM) of the PAYMENT of the first pending installment'),
+  count: z.number().int().positive().describe('Number of pending installments'),
+  amount: positive.describe('Principal of each installment, in the card currency'),
+  fee: finite.nonnegative().optional().describe("One-off fee in the card currency; wins over the card's installmentFees table"),
+  feeAlreadyCharged: z.boolean().optional().describe('The fee is already in the card balance: no new fee (ignored when `fee` is given)'),
+  operation: z.enum(['purchase', 'cash']).optional().describe("Which fee table applies (default 'purchase')"),
+})
+export type CardInstallmentsItem = z.infer<typeof CardInstallmentsItemSchema>
+
+/**
  * Validates a schedule: `to` ≥ `from`, entry range, no overlap and containment in the item window
  * (`window.end` null = open-ended). `outsideHint` is appended to the out-of-window messages.
  */
@@ -373,9 +392,10 @@ export const ItemSchema = z
     IncomeItemSchema,
     CategoryOverrideItemSchema,
     BillAdjustmentItemSchema,
+    CardInstallmentsItemSchema,
   ])
   .superRefine(refineItem)
-export type Item = PaymentItem | IncomeItem | CategoryOverrideItem | BillAdjustmentItem
+export type Item = PaymentItem | IncomeItem | CategoryOverrideItem | BillAdjustmentItem | CardInstallmentsItem
 export type ItemKind = Item['kind']
 
 export const ItemsDocSchema = z
@@ -404,6 +424,26 @@ export type DebtLink = z.infer<typeof DebtLinkSchema>
 
 const DayOfMonthSchema = z.number().int().min(1).max(31)
 
+const InstallmentFeeEntrySchema = z.object({
+  count: z.number().int().positive(),
+  pct: finite.nonnegative(),
+  minFee: finite.nonnegative().optional(),
+})
+const InstallmentFeeTableSchema = z.array(InstallmentFeeEntrySchema).optional()
+
+/** Read path only: drops invalid fee entries one by one (and unknown keys) from a stored card before the strict parse. */
+function sanitizeCardFees(x: unknown): unknown {
+  if (x === null || typeof x !== 'object' || Array.isArray(x) || !('installmentFees' in x)) return x
+  const { installmentFees, ...rest } = x as Record<string, unknown>
+  if (installmentFees === null || typeof installmentFees !== 'object' || Array.isArray(installmentFees)) return rest
+  const fees: Record<string, unknown> = {}
+  for (const op of ['purchase', 'cash']) {
+    const table = (installmentFees as Record<string, unknown>)[op]
+    if (Array.isArray(table)) fees[op] = table.filter((e) => InstallmentFeeEntrySchema.safeParse(e).success)
+  }
+  return { ...rest, installmentFees: fees }
+}
+
 /** Credit card modelled by the per-account breakdown. */
 export const CardConfigSchema = z
   .object({
@@ -428,6 +468,13 @@ export const CardConfigSchema = z
       )
       .optional()
       .describe('Payments of specific months that replace the amount given by the rule'),
+    installmentFees: z
+      .object({ purchase: InstallmentFeeTableSchema, cash: InstallmentFeeTableSchema })
+      .strict()
+      .optional()
+      .describe(
+        "Fee of deferring into installments, by operation ('purchase' or 'cash') and exact number of installments: fee = max(minFee ?? 0, pct/100 × amount × count), in the card's currency. Invalid entries are dropped when the stored configuration is read",
+      ),
   })
   .strict()
   .superRefine((c, ctx) => {
@@ -542,7 +589,7 @@ const AccountsConfigReadSchema = z
       .catch(() => [])
       .transform((xs) =>
         xs.flatMap((x) => {
-          const r = CardConfigSchema.safeParse(x)
+          const r = CardConfigSchema.safeParse(sanitizeCardFees(x))
           return r.success ? [r.data] : []
         }),
       ),
@@ -702,6 +749,10 @@ export type WarningCode =
   | 'deprecatedConfig'
   /** The fixed `accountSplits` of a category override add up to more than the category's projected amount (one per item). */
   | 'splitsExceedCategory'
+  /** A `cardInstallments` item has no explicit fee and the card's `installmentFees` has no entry for its operation and count (one per item): no fee is charged. */
+  | 'missingInstallmentFee'
+  /** At a statement cut, the pending principal of the card's installment plans is greater than the card debt (one per card): the payment is capped at the debt. */
+  | 'installmentsExceedDebt'
 
 /** @deprecated Cause of the old `overdraft` warnings; not emitted since 0.6.0. */
 export type WarningCause = 'insufficientFunds' | 'notOperating' | 'noIncomeAccount'

@@ -319,7 +319,7 @@ export async function loadProjectionData(options) {
     for (const b of billInputs)
         needed.add(b.currency);
     for (const i of [...itemsDoc.items, ...(options.extraItems ?? [])])
-        if (i.currency)
+        if ('currency' in i && i.currency)
             needed.add(i.currency);
     for (const t of transactions)
         if (t.pcAmount === null)

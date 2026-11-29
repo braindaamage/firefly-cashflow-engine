@@ -35,6 +35,13 @@ export type FlowEvent = {
     date: string;
     amount: number;
     accountId?: string | undefined;
+}
+/** One-off fee of a card installment plan, charged on the card on the pay day of month `idx` (new money). */
+ | {
+    kind: 'cardFee';
+    idx: number;
+    amount: number;
+    cardAccountId: string;
 };
 export interface AccountBalancesInput {
     today: string;
@@ -45,6 +52,12 @@ export interface AccountBalancesInput {
     transactions: HistoryTransaction[];
     config: CashflowConfig;
     flows: FlowEvent[];
+    /** Principal of the pending card installments, by payment month (primary currency). Already in the card balance: only moves when it is paid. */
+    installments?: {
+        cardAccountId: string;
+        month: string;
+        amount: number;
+    }[];
     /** Unrounded net per month (what the flows must add up to). */
     net: number[];
     /** Unrounded balance per month. */

@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.8.0
+
+Funcionalidad nueva (cuotas de tarjeta), así que sube la minor.
+
+- Nuevo ítem `cardInstallments`: cuotas pendientes de una compra (o avance) aplazada en una tarjeta. Campos: `cardAccountId`, `description`, `firstMonth` (mes del PAGO de la primera cuota pendiente), `count` (cuotas pendientes), `amount` (principal por cuota, moneda de la tarjeta), `fee?`, `feeAlreadyCharged?`, `operation?` (`purchase` por defecto, o `cash`). Entra en la unión `Item`, en `applyItemsOperation` (upsert/delete) y en la exportación Markdown («Cuotas de tarjeta»).
+- El principal no es gasto nuevo (la compra ya está entera en el saldo de la tarjeta): solo cambia CUÁNDO se paga. Con la regla `statement`, el extracto de cada corte es `max(0, deuda − principal diferido pendiente desde el mes del pago) + principal que se factura ese mes + comisiones de ese mes`; el principal diferido incluye el del propio mes del pago porque ya está en la deuda y se suma aparte. `paymentOverrides` sigue sustituyendo el importe; con la regla `fixed` las cuotas se ignoran. Totales y `balance` no cambian por el principal.
+- `CardConfig.installmentFees?`: `{ purchase?, cash? }` con entradas `{ count, pct, minFee? }` (las entradas inválidas se descartan una a una). Comisión de un ítem: `fee` explícita; si no, `feeAlreadyCharged` → 0; si no, la tabla de su operación con `count` exacto → `max(minFee ?? 0, pct/100 × amount × count)`; sin entrada, 0 y aviso `missingInstallmentFee` (uno por ítem).
+- La comisión es dinero nuevo, único, y solo si `firstMonth` ≥ mes actual: fila «Comisiones aplazamiento <tarjeta>» en pagos, en el mes de `firstMonth`. En el libro diario se carga en la tarjeta el día de pago de ese mes, justo antes del pago, y el extracto de ese pago la incluye (así la suma por cuenta sigue igual a `balance` mes a mes). Las cuotas con mes de pago anterior al actual se ignoran.
+- Cuota pendiente: la que tiene su fecha de pago (día de pago de la tarjeta en el mes, ajustado al fin de mes) hoy o después; lo mismo para la comisión. Sin configuración de la tarjeta (sin día de pago) se usa el mes: pendiente si no es anterior al actual.
+- Cada pago de tarjeta se limita a la deuda del día de pago (ya con la comisión cargada), así un plan obsoleto no deja la tarjeta a favor. Nuevo aviso `installmentsExceedDebt` (uno por tarjeta, regla `statement`) cuando el principal pendiente en un corte supera la deuda.
+- `installmentFees` en el esquema estricto rechaza tablas inválidas (p. ej. la clave `purchse`); solo al leer la configuración guardada se descartan las entradas inválidas.
+- Limitaciones: (a) la estimación del corte ya pasado supone que los planes se compraron antes de ese último corte; para una compra aplazada después de él, usa un `paymentOverride` para el siguiente pago. (b) Con `paymentOverride` o regla `fixed`, la comisión queda en la deuda de la tarjeta y se paga en un extracto posterior. (c) Los planes terminados se pueden borrar: ya no afectan a nada.
+- Deudas: una fila `cardInstallments:<cuenta>` («<tarjeta> (cuotas)», tipo `installments`) con el principal pendiente hoy, lo pendiente al final de cada mes (una cuota cuenta como pagada en su mes de pago) y `payoffMonth` (mes de la última cuota, nunca anterior al actual y aunque caiga fuera del horizonte, igual que las filas `group:`).
+
 ## 0.7.1
 
 - Arreglo de texto: en `insufficientFunds`, la cifra «worst» es el faltante total de todas las cuentas. Ahora lo dice («worst total shortfall of all accounts»), para no confundirla con el faltante de la cuenta nombrada, que va en su moneda.

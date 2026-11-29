@@ -3,6 +3,7 @@ const SECTIONS = [
     { kind: 'income', title: 'Ingresos' },
     { kind: 'categoryOverride', title: 'Ajustes de categoría' },
     { kind: 'billAdjustment', title: 'Ajustes de suscripción' },
+    { kind: 'cardInstallments', title: 'Cuotas de tarjeta' },
 ];
 const HEADER = '| Fecha | Concepto | Importe | Moneda | Estado | Serie | Modelo/periodo | Notas |';
 const SEPARATOR = '|---|---|---:|---|---|---|---|---|';
@@ -13,6 +14,8 @@ function money(n) {
     return n.toFixed(2);
 }
 function sortDate(item) {
+    if (item.kind === 'cardInstallments')
+        return item.firstMonth;
     return item.kind === 'payment' || item.kind === 'income' ? item.date : item.from;
 }
 /** ` · tramos: 2027-01–2027-12 60.00; desde 2028-01 70.00` (empty without schedule). */
@@ -72,6 +75,11 @@ function row(item) {
                 status += ' (provisional)';
             if (item.extendsBill)
                 status += ' (extiende la suscripción)';
+            break;
+        case 'cardInstallments':
+            date = `${item.firstMonth} ×${item.count}`;
+            concept = `${item.description} (tarjeta ${item.cardAccountId})`;
+            amount = money(item.amount) + (item.fee !== undefined ? ` · comisión ${money(item.fee)}` : item.feeAlreadyCharged ? ' · comisión ya cargada' : '');
             break;
     }
     return `| ${[date, concept, amount, currency, status, series, tax, item.notes].map(esc).join(' | ')} |`;

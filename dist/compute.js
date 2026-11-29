@@ -780,6 +780,73 @@ function runCore(today, data, config, items, horizonMonths, mode) {
         if (!row.sortKey)
             row.sortKey = planSortKey.get(row.id) ?? '';
     const paymentRowList = [...paymentRows.values()].sort((a, b) => a.sortKey.localeCompare(b.sortKey) || a.label.localeCompare(b.label));
+    // ── Card installments ──
+    // Principal is already in the card balance (only its payment date moves); the one-off fee is new money.
+    const cardInstallments = [];
+    const feeRows = new Map();
+    for (const it of items) {
+        if (it.kind !== 'cardInstallments')
+            continue;
+        checkAccount(it.cardAccountId, it.id);
+        const card = accountsById.get(it.cardAccountId);
+        if (!card)
+            continue;
+        const f = factorOf(card.currency);
+        if (f === null) {
+            missing.add(card.currency);
+            continue;
+        }
+        // Pending = its payment date (pay day of the month, clamped) is today or later; without card config, the month is not past.
+        const payDay = config.accounts?.cards.find((c) => c.accountId === it.cardAccountId)?.payDay;
+        const isPending = (m) => {
+            if (payDay === undefined)
+                return m >= curMonth;
+            const last = Number(lastDayOfMonth(m).slice(8, 10));
+            return `${m}-${String(Math.min(payDay, last)).padStart(2, '0')}` >= today;
+        };
+        for (let k = 0; k < it.count; k++) {
+            const m = addMonthsToMonth(it.firstMonth, k);
+            if (isPending(m))
+                cardInstallments.push({ cardAccountId: it.cardAccountId, month: m, amount: it.amount * f });
+        }
+        if (!isPending(it.firstMonth))
+            continue;
+        let fee;
+        if (it.fee !== undefined)
+            fee = it.fee;
+        else if (it.feeAlreadyCharged)
+            fee = 0;
+        else {
+            const op = it.operation ?? 'purchase';
+            const entry = config.accounts?.cards.find((c) => c.accountId === it.cardAccountId)?.installmentFees?.[op]?.find((e) => e.count === it.count);
+            if (entry)
+                fee = Math.max(entry.minFee ?? 0, (entry.pct / 100) * it.amount * it.count);
+            else {
+                fee = 0;
+                warnings.push({
+                    code: 'missingInstallmentFee',
+                    month: it.firstMonth,
+                    itemId: it.id,
+                    message: `Installments "${it.description}": no explicit fee and no installmentFees entry for ${op} in ${it.count} installments on card ${card.name}: no fee is charged`,
+                });
+            }
+        }
+        const idx = monthIndex(`${it.firstMonth}-01`);
+        if (!(fee > 0) || idx < 0)
+            continue;
+        const v = fee * f;
+        let row = feeRows.get(it.cardAccountId);
+        if (!row) {
+            row = newRow(`cardFees:${it.cardAccountId}`, `Comisiones aplazamiento ${card.name}`, n, `${it.firstMonth}-01`);
+            feeRows.set(it.cardAccountId, row);
+        }
+        row.currencies.add(card.currency);
+        if (idx === 0)
+            row.plan += v;
+        addToRow(row, idx, v, { itemId: it.id, date: `${it.firstMonth}-01`, estimated: it.status === 'estimated' });
+        flows.push({ kind: 'cardFee', idx, amount: v, cardAccountId: it.cardAccountId });
+    }
+    paymentRowList.push(...[...feeRows.values()].sort((a, b) => a.sortKey.localeCompare(b.sortKey) || a.label.localeCompare(b.label)));
     const accountNeeds = [...needs.values()]
         .sort((a, b) => a.month.localeCompare(b.month) || a.accountId.localeCompare(b.accountId))
         .map((x) => ({
@@ -937,6 +1004,7 @@ function runCore(today, data, config, items, horizonMonths, mode) {
         transactions: data.transactions,
         config,
         flows,
+        installments: cardInstallments,
         net,
         balance,
         accountPrimary,
@@ -1053,6 +1121,23 @@ function runCore(today, data, config, items, horizonMonths, mode) {
                 return round2(sum(list.filter((e) => e.date > close).map((e) => e.amount)));
             }),
             payoffMonth: lastMonth < curMonth ? curMonth : lastMonth,
+        });
+    }
+    // Pending card installments: one debt per card; an installment counts as paid in its payment month.
+    const planCards = [...new Set(cardInstallments.map((x) => x.cardAccountId))].sort();
+    for (const cardId of planCards) {
+        const list = cardInstallments.filter((x) => x.cardAccountId === cardId);
+        // Same meaning as `group:` rows: month of the last installment (never before the current month), even beyond the horizon.
+        const lastMonth = list.reduce((m, x) => (x.month > m ? x.month : m), list[0].month);
+        const payoffMonth = lastMonth < curMonth ? curMonth : lastMonth;
+        const remaining = months.map((m) => round2(sum(list.filter((x) => x.month > m).map((x) => x.amount))));
+        debts.push({
+            id: `cardInstallments:${cardId}`,
+            label: `${accountsById.get(cardId).name} (cuotas)`,
+            kind: 'installments',
+            startRemaining: round2(sum(list.map((x) => x.amount))),
+            remaining,
+            payoffMonth,
         });
     }
     // ── possiblyPaid ──

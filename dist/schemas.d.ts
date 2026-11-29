@@ -616,6 +616,57 @@ export declare const BillAdjustmentItemSchema: z.ZodObject<{
     provisional?: boolean | undefined;
 }>;
 export type BillAdjustmentItem = z.infer<typeof BillAdjustmentItemSchema>;
+/**
+ * Pending installments of a credit-card purchase (or cash advance) that the bank deferred. The principal is already in
+ * the card balance (purchases are recorded in full): the item only changes WHEN the card debt is paid, plus a one-off fee.
+ */
+export declare const CardInstallmentsItemSchema: z.ZodObject<{
+    kind: z.ZodLiteral<"cardInstallments">;
+    status: z.ZodEnum<["estimated", "fixed"]>;
+    cardAccountId: z.ZodString;
+    description: z.ZodString;
+    firstMonth: z.ZodEffects<z.ZodString, string, string>;
+    count: z.ZodNumber;
+    amount: z.ZodNumber;
+    fee: z.ZodOptional<z.ZodNumber>;
+    feeAlreadyCharged: z.ZodOptional<z.ZodBoolean>;
+    operation: z.ZodOptional<z.ZodEnum<["purchase", "cash"]>>;
+    id: z.ZodString;
+    notes: z.ZodOptional<z.ZodString>;
+    createdAt: z.ZodOptional<z.ZodString>;
+    updatedAt: z.ZodOptional<z.ZodString>;
+}, "strip", z.ZodTypeAny, {
+    amount: number;
+    status: "fixed" | "estimated";
+    count: number;
+    kind: "cardInstallments";
+    description: string;
+    id: string;
+    cardAccountId: string;
+    firstMonth: string;
+    notes?: string | undefined;
+    createdAt?: string | undefined;
+    updatedAt?: string | undefined;
+    fee?: number | undefined;
+    feeAlreadyCharged?: boolean | undefined;
+    operation?: "purchase" | "cash" | undefined;
+}, {
+    amount: number;
+    status: "fixed" | "estimated";
+    count: number;
+    kind: "cardInstallments";
+    description: string;
+    id: string;
+    cardAccountId: string;
+    firstMonth: string;
+    notes?: string | undefined;
+    createdAt?: string | undefined;
+    updatedAt?: string | undefined;
+    fee?: number | undefined;
+    feeAlreadyCharged?: boolean | undefined;
+    operation?: "purchase" | "cash" | undefined;
+}>;
+export type CardInstallmentsItem = z.infer<typeof CardInstallmentsItemSchema>;
 export declare const ItemSchema: z.ZodEffects<z.ZodDiscriminatedUnion<"kind", [z.ZodObject<{
     kind: z.ZodLiteral<"payment">;
     status: z.ZodEnum<["estimated", "fixed", "partial", "paid"]>;
@@ -1059,6 +1110,51 @@ export declare const ItemSchema: z.ZodEffects<z.ZodDiscriminatedUnion<"kind", [z
     }[] | undefined;
     extendsBill?: boolean | undefined;
     provisional?: boolean | undefined;
+}>, z.ZodObject<{
+    kind: z.ZodLiteral<"cardInstallments">;
+    status: z.ZodEnum<["estimated", "fixed"]>;
+    cardAccountId: z.ZodString;
+    description: z.ZodString;
+    firstMonth: z.ZodEffects<z.ZodString, string, string>;
+    count: z.ZodNumber;
+    amount: z.ZodNumber;
+    fee: z.ZodOptional<z.ZodNumber>;
+    feeAlreadyCharged: z.ZodOptional<z.ZodBoolean>;
+    operation: z.ZodOptional<z.ZodEnum<["purchase", "cash"]>>;
+    id: z.ZodString;
+    notes: z.ZodOptional<z.ZodString>;
+    createdAt: z.ZodOptional<z.ZodString>;
+    updatedAt: z.ZodOptional<z.ZodString>;
+}, "strip", z.ZodTypeAny, {
+    amount: number;
+    status: "fixed" | "estimated";
+    count: number;
+    kind: "cardInstallments";
+    description: string;
+    id: string;
+    cardAccountId: string;
+    firstMonth: string;
+    notes?: string | undefined;
+    createdAt?: string | undefined;
+    updatedAt?: string | undefined;
+    fee?: number | undefined;
+    feeAlreadyCharged?: boolean | undefined;
+    operation?: "purchase" | "cash" | undefined;
+}, {
+    amount: number;
+    status: "fixed" | "estimated";
+    count: number;
+    kind: "cardInstallments";
+    description: string;
+    id: string;
+    cardAccountId: string;
+    firstMonth: string;
+    notes?: string | undefined;
+    createdAt?: string | undefined;
+    updatedAt?: string | undefined;
+    fee?: number | undefined;
+    feeAlreadyCharged?: boolean | undefined;
+    operation?: "purchase" | "cash" | undefined;
 }>]>, {
     amount: number;
     status: "fixed" | "estimated" | "partial" | "paid";
@@ -1169,6 +1265,21 @@ export declare const ItemSchema: z.ZodEffects<z.ZodDiscriminatedUnion<"kind", [z
     }[] | undefined;
     extendsBill?: boolean | undefined;
     provisional?: boolean | undefined;
+} | {
+    amount: number;
+    status: "fixed" | "estimated";
+    count: number;
+    kind: "cardInstallments";
+    description: string;
+    id: string;
+    cardAccountId: string;
+    firstMonth: string;
+    notes?: string | undefined;
+    createdAt?: string | undefined;
+    updatedAt?: string | undefined;
+    fee?: number | undefined;
+    feeAlreadyCharged?: boolean | undefined;
+    operation?: "purchase" | "cash" | undefined;
 }, {
     amount: number;
     status: "fixed" | "estimated" | "partial" | "paid";
@@ -1279,8 +1390,23 @@ export declare const ItemSchema: z.ZodEffects<z.ZodDiscriminatedUnion<"kind", [z
     }[] | undefined;
     extendsBill?: boolean | undefined;
     provisional?: boolean | undefined;
+} | {
+    amount: number;
+    status: "fixed" | "estimated";
+    count: number;
+    kind: "cardInstallments";
+    description: string;
+    id: string;
+    cardAccountId: string;
+    firstMonth: string;
+    notes?: string | undefined;
+    createdAt?: string | undefined;
+    updatedAt?: string | undefined;
+    fee?: number | undefined;
+    feeAlreadyCharged?: boolean | undefined;
+    operation?: "purchase" | "cash" | undefined;
 }>;
-export type Item = PaymentItem | IncomeItem | CategoryOverrideItem | BillAdjustmentItem;
+export type Item = PaymentItem | IncomeItem | CategoryOverrideItem | BillAdjustmentItem | CardInstallmentsItem;
 export type ItemKind = Item['kind'];
 export declare const ItemsDocSchema: z.ZodEffects<z.ZodObject<{
     version: z.ZodLiteral<1>;
@@ -1729,6 +1855,51 @@ export declare const ItemsDocSchema: z.ZodEffects<z.ZodObject<{
         }[] | undefined;
         extendsBill?: boolean | undefined;
         provisional?: boolean | undefined;
+    }>, z.ZodObject<{
+        kind: z.ZodLiteral<"cardInstallments">;
+        status: z.ZodEnum<["estimated", "fixed"]>;
+        cardAccountId: z.ZodString;
+        description: z.ZodString;
+        firstMonth: z.ZodEffects<z.ZodString, string, string>;
+        count: z.ZodNumber;
+        amount: z.ZodNumber;
+        fee: z.ZodOptional<z.ZodNumber>;
+        feeAlreadyCharged: z.ZodOptional<z.ZodBoolean>;
+        operation: z.ZodOptional<z.ZodEnum<["purchase", "cash"]>>;
+        id: z.ZodString;
+        notes: z.ZodOptional<z.ZodString>;
+        createdAt: z.ZodOptional<z.ZodString>;
+        updatedAt: z.ZodOptional<z.ZodString>;
+    }, "strip", z.ZodTypeAny, {
+        amount: number;
+        status: "fixed" | "estimated";
+        count: number;
+        kind: "cardInstallments";
+        description: string;
+        id: string;
+        cardAccountId: string;
+        firstMonth: string;
+        notes?: string | undefined;
+        createdAt?: string | undefined;
+        updatedAt?: string | undefined;
+        fee?: number | undefined;
+        feeAlreadyCharged?: boolean | undefined;
+        operation?: "purchase" | "cash" | undefined;
+    }, {
+        amount: number;
+        status: "fixed" | "estimated";
+        count: number;
+        kind: "cardInstallments";
+        description: string;
+        id: string;
+        cardAccountId: string;
+        firstMonth: string;
+        notes?: string | undefined;
+        createdAt?: string | undefined;
+        updatedAt?: string | undefined;
+        fee?: number | undefined;
+        feeAlreadyCharged?: boolean | undefined;
+        operation?: "purchase" | "cash" | undefined;
     }>]>, {
         amount: number;
         status: "fixed" | "estimated" | "partial" | "paid";
@@ -1839,6 +2010,21 @@ export declare const ItemsDocSchema: z.ZodEffects<z.ZodObject<{
         }[] | undefined;
         extendsBill?: boolean | undefined;
         provisional?: boolean | undefined;
+    } | {
+        amount: number;
+        status: "fixed" | "estimated";
+        count: number;
+        kind: "cardInstallments";
+        description: string;
+        id: string;
+        cardAccountId: string;
+        firstMonth: string;
+        notes?: string | undefined;
+        createdAt?: string | undefined;
+        updatedAt?: string | undefined;
+        fee?: number | undefined;
+        feeAlreadyCharged?: boolean | undefined;
+        operation?: "purchase" | "cash" | undefined;
     }, {
         amount: number;
         status: "fixed" | "estimated" | "partial" | "paid";
@@ -1949,6 +2135,21 @@ export declare const ItemsDocSchema: z.ZodEffects<z.ZodObject<{
         }[] | undefined;
         extendsBill?: boolean | undefined;
         provisional?: boolean | undefined;
+    } | {
+        amount: number;
+        status: "fixed" | "estimated";
+        count: number;
+        kind: "cardInstallments";
+        description: string;
+        id: string;
+        cardAccountId: string;
+        firstMonth: string;
+        notes?: string | undefined;
+        createdAt?: string | undefined;
+        updatedAt?: string | undefined;
+        fee?: number | undefined;
+        feeAlreadyCharged?: boolean | undefined;
+        operation?: "purchase" | "cash" | undefined;
     }>, "many">;
 }, "strip", z.ZodTypeAny, {
     version: 1;
@@ -2064,6 +2265,21 @@ export declare const ItemsDocSchema: z.ZodEffects<z.ZodObject<{
         }[] | undefined;
         extendsBill?: boolean | undefined;
         provisional?: boolean | undefined;
+    } | {
+        amount: number;
+        status: "fixed" | "estimated";
+        count: number;
+        kind: "cardInstallments";
+        description: string;
+        id: string;
+        cardAccountId: string;
+        firstMonth: string;
+        notes?: string | undefined;
+        createdAt?: string | undefined;
+        updatedAt?: string | undefined;
+        fee?: number | undefined;
+        feeAlreadyCharged?: boolean | undefined;
+        operation?: "purchase" | "cash" | undefined;
     })[];
 }, {
     version: 1;
@@ -2178,6 +2394,21 @@ export declare const ItemsDocSchema: z.ZodEffects<z.ZodObject<{
         }[] | undefined;
         extendsBill?: boolean | undefined;
         provisional?: boolean | undefined;
+    } | {
+        amount: number;
+        status: "fixed" | "estimated";
+        count: number;
+        kind: "cardInstallments";
+        description: string;
+        id: string;
+        cardAccountId: string;
+        firstMonth: string;
+        notes?: string | undefined;
+        createdAt?: string | undefined;
+        updatedAt?: string | undefined;
+        fee?: number | undefined;
+        feeAlreadyCharged?: boolean | undefined;
+        operation?: "purchase" | "cash" | undefined;
     })[];
     updatedAt?: string | null | undefined;
 }>, {
@@ -2294,6 +2525,21 @@ export declare const ItemsDocSchema: z.ZodEffects<z.ZodObject<{
         }[] | undefined;
         extendsBill?: boolean | undefined;
         provisional?: boolean | undefined;
+    } | {
+        amount: number;
+        status: "fixed" | "estimated";
+        count: number;
+        kind: "cardInstallments";
+        description: string;
+        id: string;
+        cardAccountId: string;
+        firstMonth: string;
+        notes?: string | undefined;
+        createdAt?: string | undefined;
+        updatedAt?: string | undefined;
+        fee?: number | undefined;
+        feeAlreadyCharged?: boolean | undefined;
+        operation?: "purchase" | "cash" | undefined;
     })[];
 }, {
     version: 1;
@@ -2408,6 +2654,21 @@ export declare const ItemsDocSchema: z.ZodEffects<z.ZodObject<{
         }[] | undefined;
         extendsBill?: boolean | undefined;
         provisional?: boolean | undefined;
+    } | {
+        amount: number;
+        status: "fixed" | "estimated";
+        count: number;
+        kind: "cardInstallments";
+        description: string;
+        id: string;
+        cardAccountId: string;
+        firstMonth: string;
+        notes?: string | undefined;
+        createdAt?: string | undefined;
+        updatedAt?: string | undefined;
+        fee?: number | undefined;
+        feeAlreadyCharged?: boolean | undefined;
+        operation?: "purchase" | "cash" | undefined;
     })[];
     updatedAt?: string | null | undefined;
 }>;
@@ -2446,6 +2707,56 @@ export declare const CardConfigSchema: z.ZodEffects<z.ZodObject<{
         month: string;
         amount: number;
     }>, "many">>;
+    installmentFees: z.ZodOptional<z.ZodObject<{
+        purchase: z.ZodOptional<z.ZodArray<z.ZodObject<{
+            count: z.ZodNumber;
+            pct: z.ZodNumber;
+            minFee: z.ZodOptional<z.ZodNumber>;
+        }, "strip", z.ZodTypeAny, {
+            count: number;
+            pct: number;
+            minFee?: number | undefined;
+        }, {
+            count: number;
+            pct: number;
+            minFee?: number | undefined;
+        }>, "many">>;
+        cash: z.ZodOptional<z.ZodArray<z.ZodObject<{
+            count: z.ZodNumber;
+            pct: z.ZodNumber;
+            minFee: z.ZodOptional<z.ZodNumber>;
+        }, "strip", z.ZodTypeAny, {
+            count: number;
+            pct: number;
+            minFee?: number | undefined;
+        }, {
+            count: number;
+            pct: number;
+            minFee?: number | undefined;
+        }>, "many">>;
+    }, "strict", z.ZodTypeAny, {
+        purchase?: {
+            count: number;
+            pct: number;
+            minFee?: number | undefined;
+        }[] | undefined;
+        cash?: {
+            count: number;
+            pct: number;
+            minFee?: number | undefined;
+        }[] | undefined;
+    }, {
+        purchase?: {
+            count: number;
+            pct: number;
+            minFee?: number | undefined;
+        }[] | undefined;
+        cash?: {
+            count: number;
+            pct: number;
+            minFee?: number | undefined;
+        }[] | undefined;
+    }>>;
 }, "strict", z.ZodTypeAny, {
     accountId: string;
     cutDay: number;
@@ -2457,6 +2768,18 @@ export declare const CardConfigSchema: z.ZodEffects<z.ZodObject<{
         month: string;
         amount: number;
     }[] | undefined;
+    installmentFees?: {
+        purchase?: {
+            count: number;
+            pct: number;
+            minFee?: number | undefined;
+        }[] | undefined;
+        cash?: {
+            count: number;
+            pct: number;
+            minFee?: number | undefined;
+        }[] | undefined;
+    } | undefined;
 }, {
     accountId: string;
     cutDay: number;
@@ -2468,6 +2791,18 @@ export declare const CardConfigSchema: z.ZodEffects<z.ZodObject<{
         month: string;
         amount: number;
     }[] | undefined;
+    installmentFees?: {
+        purchase?: {
+            count: number;
+            pct: number;
+            minFee?: number | undefined;
+        }[] | undefined;
+        cash?: {
+            count: number;
+            pct: number;
+            minFee?: number | undefined;
+        }[] | undefined;
+    } | undefined;
 }>, {
     accountId: string;
     cutDay: number;
@@ -2479,6 +2814,18 @@ export declare const CardConfigSchema: z.ZodEffects<z.ZodObject<{
         month: string;
         amount: number;
     }[] | undefined;
+    installmentFees?: {
+        purchase?: {
+            count: number;
+            pct: number;
+            minFee?: number | undefined;
+        }[] | undefined;
+        cash?: {
+            count: number;
+            pct: number;
+            minFee?: number | undefined;
+        }[] | undefined;
+    } | undefined;
 }, {
     accountId: string;
     cutDay: number;
@@ -2490,6 +2837,18 @@ export declare const CardConfigSchema: z.ZodEffects<z.ZodObject<{
         month: string;
         amount: number;
     }[] | undefined;
+    installmentFees?: {
+        purchase?: {
+            count: number;
+            pct: number;
+            minFee?: number | undefined;
+        }[] | undefined;
+        cash?: {
+            count: number;
+            pct: number;
+            minFee?: number | undefined;
+        }[] | undefined;
+    } | undefined;
 }>;
 export type CardConfig = z.infer<typeof CardConfigSchema>;
 /** Per-account breakdown settings (balance by account and cards): only real-world facts. */
@@ -2515,6 +2874,56 @@ export declare const AccountsConfigSchema: z.ZodObject<{
             month: string;
             amount: number;
         }>, "many">>;
+        installmentFees: z.ZodOptional<z.ZodObject<{
+            purchase: z.ZodOptional<z.ZodArray<z.ZodObject<{
+                count: z.ZodNumber;
+                pct: z.ZodNumber;
+                minFee: z.ZodOptional<z.ZodNumber>;
+            }, "strip", z.ZodTypeAny, {
+                count: number;
+                pct: number;
+                minFee?: number | undefined;
+            }, {
+                count: number;
+                pct: number;
+                minFee?: number | undefined;
+            }>, "many">>;
+            cash: z.ZodOptional<z.ZodArray<z.ZodObject<{
+                count: z.ZodNumber;
+                pct: z.ZodNumber;
+                minFee: z.ZodOptional<z.ZodNumber>;
+            }, "strip", z.ZodTypeAny, {
+                count: number;
+                pct: number;
+                minFee?: number | undefined;
+            }, {
+                count: number;
+                pct: number;
+                minFee?: number | undefined;
+            }>, "many">>;
+        }, "strict", z.ZodTypeAny, {
+            purchase?: {
+                count: number;
+                pct: number;
+                minFee?: number | undefined;
+            }[] | undefined;
+            cash?: {
+                count: number;
+                pct: number;
+                minFee?: number | undefined;
+            }[] | undefined;
+        }, {
+            purchase?: {
+                count: number;
+                pct: number;
+                minFee?: number | undefined;
+            }[] | undefined;
+            cash?: {
+                count: number;
+                pct: number;
+                minFee?: number | undefined;
+            }[] | undefined;
+        }>>;
     }, "strict", z.ZodTypeAny, {
         accountId: string;
         cutDay: number;
@@ -2526,6 +2935,18 @@ export declare const AccountsConfigSchema: z.ZodObject<{
             month: string;
             amount: number;
         }[] | undefined;
+        installmentFees?: {
+            purchase?: {
+                count: number;
+                pct: number;
+                minFee?: number | undefined;
+            }[] | undefined;
+            cash?: {
+                count: number;
+                pct: number;
+                minFee?: number | undefined;
+            }[] | undefined;
+        } | undefined;
     }, {
         accountId: string;
         cutDay: number;
@@ -2537,6 +2958,18 @@ export declare const AccountsConfigSchema: z.ZodObject<{
             month: string;
             amount: number;
         }[] | undefined;
+        installmentFees?: {
+            purchase?: {
+                count: number;
+                pct: number;
+                minFee?: number | undefined;
+            }[] | undefined;
+            cash?: {
+                count: number;
+                pct: number;
+                minFee?: number | undefined;
+            }[] | undefined;
+        } | undefined;
     }>, {
         accountId: string;
         cutDay: number;
@@ -2548,6 +2981,18 @@ export declare const AccountsConfigSchema: z.ZodObject<{
             month: string;
             amount: number;
         }[] | undefined;
+        installmentFees?: {
+            purchase?: {
+                count: number;
+                pct: number;
+                minFee?: number | undefined;
+            }[] | undefined;
+            cash?: {
+                count: number;
+                pct: number;
+                minFee?: number | undefined;
+            }[] | undefined;
+        } | undefined;
     }, {
         accountId: string;
         cutDay: number;
@@ -2559,6 +3004,18 @@ export declare const AccountsConfigSchema: z.ZodObject<{
             month: string;
             amount: number;
         }[] | undefined;
+        installmentFees?: {
+            purchase?: {
+                count: number;
+                pct: number;
+                minFee?: number | undefined;
+            }[] | undefined;
+            cash?: {
+                count: number;
+                pct: number;
+                minFee?: number | undefined;
+            }[] | undefined;
+        } | undefined;
     }>, "many">;
     nonSpendingAccountIds: z.ZodOptional<z.ZodArray<z.ZodString, "many">>;
     categoryAccounts: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodString>>;
@@ -2582,6 +3039,18 @@ export declare const AccountsConfigSchema: z.ZodObject<{
             month: string;
             amount: number;
         }[] | undefined;
+        installmentFees?: {
+            purchase?: {
+                count: number;
+                pct: number;
+                minFee?: number | undefined;
+            }[] | undefined;
+            cash?: {
+                count: number;
+                pct: number;
+                minFee?: number | undefined;
+            }[] | undefined;
+        } | undefined;
     }[];
     incomeAccountId?: string | undefined;
     fundAccountId?: string | undefined;
@@ -2609,6 +3078,18 @@ export declare const AccountsConfigSchema: z.ZodObject<{
             month: string;
             amount: number;
         }[] | undefined;
+        installmentFees?: {
+            purchase?: {
+                count: number;
+                pct: number;
+                minFee?: number | undefined;
+            }[] | undefined;
+            cash?: {
+                count: number;
+                pct: number;
+                minFee?: number | undefined;
+            }[] | undefined;
+        } | undefined;
     }[];
     incomeAccountId?: string | undefined;
     fundAccountId?: string | undefined;
@@ -2669,6 +3150,56 @@ export declare const CashflowConfigSchema: z.ZodObject<{
                 month: string;
                 amount: number;
             }>, "many">>;
+            installmentFees: z.ZodOptional<z.ZodObject<{
+                purchase: z.ZodOptional<z.ZodArray<z.ZodObject<{
+                    count: z.ZodNumber;
+                    pct: z.ZodNumber;
+                    minFee: z.ZodOptional<z.ZodNumber>;
+                }, "strip", z.ZodTypeAny, {
+                    count: number;
+                    pct: number;
+                    minFee?: number | undefined;
+                }, {
+                    count: number;
+                    pct: number;
+                    minFee?: number | undefined;
+                }>, "many">>;
+                cash: z.ZodOptional<z.ZodArray<z.ZodObject<{
+                    count: z.ZodNumber;
+                    pct: z.ZodNumber;
+                    minFee: z.ZodOptional<z.ZodNumber>;
+                }, "strip", z.ZodTypeAny, {
+                    count: number;
+                    pct: number;
+                    minFee?: number | undefined;
+                }, {
+                    count: number;
+                    pct: number;
+                    minFee?: number | undefined;
+                }>, "many">>;
+            }, "strict", z.ZodTypeAny, {
+                purchase?: {
+                    count: number;
+                    pct: number;
+                    minFee?: number | undefined;
+                }[] | undefined;
+                cash?: {
+                    count: number;
+                    pct: number;
+                    minFee?: number | undefined;
+                }[] | undefined;
+            }, {
+                purchase?: {
+                    count: number;
+                    pct: number;
+                    minFee?: number | undefined;
+                }[] | undefined;
+                cash?: {
+                    count: number;
+                    pct: number;
+                    minFee?: number | undefined;
+                }[] | undefined;
+            }>>;
         }, "strict", z.ZodTypeAny, {
             accountId: string;
             cutDay: number;
@@ -2680,6 +3211,18 @@ export declare const CashflowConfigSchema: z.ZodObject<{
                 month: string;
                 amount: number;
             }[] | undefined;
+            installmentFees?: {
+                purchase?: {
+                    count: number;
+                    pct: number;
+                    minFee?: number | undefined;
+                }[] | undefined;
+                cash?: {
+                    count: number;
+                    pct: number;
+                    minFee?: number | undefined;
+                }[] | undefined;
+            } | undefined;
         }, {
             accountId: string;
             cutDay: number;
@@ -2691,6 +3234,18 @@ export declare const CashflowConfigSchema: z.ZodObject<{
                 month: string;
                 amount: number;
             }[] | undefined;
+            installmentFees?: {
+                purchase?: {
+                    count: number;
+                    pct: number;
+                    minFee?: number | undefined;
+                }[] | undefined;
+                cash?: {
+                    count: number;
+                    pct: number;
+                    minFee?: number | undefined;
+                }[] | undefined;
+            } | undefined;
         }>, {
             accountId: string;
             cutDay: number;
@@ -2702,6 +3257,18 @@ export declare const CashflowConfigSchema: z.ZodObject<{
                 month: string;
                 amount: number;
             }[] | undefined;
+            installmentFees?: {
+                purchase?: {
+                    count: number;
+                    pct: number;
+                    minFee?: number | undefined;
+                }[] | undefined;
+                cash?: {
+                    count: number;
+                    pct: number;
+                    minFee?: number | undefined;
+                }[] | undefined;
+            } | undefined;
         }, {
             accountId: string;
             cutDay: number;
@@ -2713,6 +3280,18 @@ export declare const CashflowConfigSchema: z.ZodObject<{
                 month: string;
                 amount: number;
             }[] | undefined;
+            installmentFees?: {
+                purchase?: {
+                    count: number;
+                    pct: number;
+                    minFee?: number | undefined;
+                }[] | undefined;
+                cash?: {
+                    count: number;
+                    pct: number;
+                    minFee?: number | undefined;
+                }[] | undefined;
+            } | undefined;
         }>, "many">;
         nonSpendingAccountIds: z.ZodOptional<z.ZodArray<z.ZodString, "many">>;
         categoryAccounts: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodString>>;
@@ -2736,6 +3315,18 @@ export declare const CashflowConfigSchema: z.ZodObject<{
                 month: string;
                 amount: number;
             }[] | undefined;
+            installmentFees?: {
+                purchase?: {
+                    count: number;
+                    pct: number;
+                    minFee?: number | undefined;
+                }[] | undefined;
+                cash?: {
+                    count: number;
+                    pct: number;
+                    minFee?: number | undefined;
+                }[] | undefined;
+            } | undefined;
         }[];
         incomeAccountId?: string | undefined;
         fundAccountId?: string | undefined;
@@ -2763,6 +3354,18 @@ export declare const CashflowConfigSchema: z.ZodObject<{
                 month: string;
                 amount: number;
             }[] | undefined;
+            installmentFees?: {
+                purchase?: {
+                    count: number;
+                    pct: number;
+                    minFee?: number | undefined;
+                }[] | undefined;
+                cash?: {
+                    count: number;
+                    pct: number;
+                    minFee?: number | undefined;
+                }[] | undefined;
+            } | undefined;
         }[];
         incomeAccountId?: string | undefined;
         fundAccountId?: string | undefined;
@@ -2805,6 +3408,18 @@ export declare const CashflowConfigSchema: z.ZodObject<{
                 month: string;
                 amount: number;
             }[] | undefined;
+            installmentFees?: {
+                purchase?: {
+                    count: number;
+                    pct: number;
+                    minFee?: number | undefined;
+                }[] | undefined;
+                cash?: {
+                    count: number;
+                    pct: number;
+                    minFee?: number | undefined;
+                }[] | undefined;
+            } | undefined;
         }[];
         incomeAccountId?: string | undefined;
         fundAccountId?: string | undefined;
@@ -2847,6 +3462,18 @@ export declare const CashflowConfigSchema: z.ZodObject<{
                 month: string;
                 amount: number;
             }[] | undefined;
+            installmentFees?: {
+                purchase?: {
+                    count: number;
+                    pct: number;
+                    minFee?: number | undefined;
+                }[] | undefined;
+                cash?: {
+                    count: number;
+                    pct: number;
+                    minFee?: number | undefined;
+                }[] | undefined;
+            } | undefined;
         }[];
         incomeAccountId?: string | undefined;
         fundAccountId?: string | undefined;
@@ -2915,6 +3542,18 @@ export declare const CashflowConfigReadSchema: z.ZodCatch<z.ZodObject<{
                 month: string;
                 amount: number;
             }[] | undefined;
+            installmentFees?: {
+                purchase?: {
+                    count: number;
+                    pct: number;
+                    minFee?: number | undefined;
+                }[] | undefined;
+                cash?: {
+                    count: number;
+                    pct: number;
+                    minFee?: number | undefined;
+                }[] | undefined;
+            } | undefined;
         }[], unknown>;
     }, "strip", z.ZodTypeAny, {
         cards: {
@@ -2928,6 +3567,18 @@ export declare const CashflowConfigReadSchema: z.ZodCatch<z.ZodObject<{
                 month: string;
                 amount: number;
             }[] | undefined;
+            installmentFees?: {
+                purchase?: {
+                    count: number;
+                    pct: number;
+                    minFee?: number | undefined;
+                }[] | undefined;
+                cash?: {
+                    count: number;
+                    pct: number;
+                    minFee?: number | undefined;
+                }[] | undefined;
+            } | undefined;
         }[];
         nonSpendingAccountIds: string[];
         categoryAccounts: Record<string, string>;
@@ -2971,6 +3622,18 @@ export declare const CashflowConfigReadSchema: z.ZodCatch<z.ZodObject<{
                 month: string;
                 amount: number;
             }[] | undefined;
+            installmentFees?: {
+                purchase?: {
+                    count: number;
+                    pct: number;
+                    minFee?: number | undefined;
+                }[] | undefined;
+                cash?: {
+                    count: number;
+                    pct: number;
+                    minFee?: number | undefined;
+                }[] | undefined;
+            } | undefined;
         }[];
         incomeAccountId?: string | undefined;
         fundAccountId?: string | undefined;
@@ -3029,6 +3692,18 @@ export declare const CashflowConfigReadSchema: z.ZodCatch<z.ZodObject<{
                 month: string;
                 amount: number;
             }[] | undefined;
+            installmentFees?: {
+                purchase?: {
+                    count: number;
+                    pct: number;
+                    minFee?: number | undefined;
+                }[] | undefined;
+                cash?: {
+                    count: number;
+                    pct: number;
+                    minFee?: number | undefined;
+                }[] | undefined;
+            } | undefined;
         }[];
         incomeAccountId?: string | undefined;
         fundAccountId?: string | undefined;
@@ -3142,7 +3817,11 @@ export type WarningCode = 'overdue' | 'overdueIncome' | 'possiblyPaid' | 'negati
 /** The stored `accounts` configuration has options removed in 0.6.0 (listed in the message). */
  | 'deprecatedConfig'
 /** The fixed `accountSplits` of a category override add up to more than the category's projected amount (one per item). */
- | 'splitsExceedCategory';
+ | 'splitsExceedCategory'
+/** A `cardInstallments` item has no explicit fee and the card's `installmentFees` has no entry for its operation and count (one per item): no fee is charged. */
+ | 'missingInstallmentFee'
+/** At a statement cut, the pending principal of the card's installment plans is greater than the card debt (one per card): the payment is capped at the debt. */
+ | 'installmentsExceedDebt';
 /** @deprecated Cause of the old `overdraft` warnings; not emitted since 0.6.0. */
 export type WarningCause = 'insufficientFunds' | 'notOperating' | 'noIncomeAccount';
 export interface Warning {
