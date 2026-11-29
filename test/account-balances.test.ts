@@ -10,7 +10,7 @@ function run(items: Item[], d: Partial<ProjectionData>, c: Partial<CashflowConfi
   return computeProjection({ today: TODAY, data: data(d), config: config({ horizonMonths, ...c }), items })
 }
 function accounts(p: Partial<AccountsConfig>): { accounts: AccountsConfig } {
-  return { accounts: { operatingAccountIds: [], cards: [], nonSpendingAccountIds: [], categoryAccounts: {}, billAccounts: {}, ...p } }
+  return { accounts: { cards: [], nonSpendingAccountIds: [], categoryAccounts: {}, billAccounts: {}, ...p } }
 }
 const row = (r: ProjectionResult, id: string) => {
   const x = r.accountBalances.rows.find((a) => a.id === id)
@@ -75,7 +75,7 @@ describe('balance by account: invariant', () => {
     const r = run(
       [payment({ id: 'p', date: '2026-12-10', amount: 100 })],
       { accounts: [account({ id: '1', currentBalance: 500 })] },
-      { accounts: { operatingAccountIds: [], cards: [], nonSpendingAccountIds: [], categoryAccounts: {}, billAccounts: {} } },
+      { accounts: { cards: [], nonSpendingAccountIds: [], categoryAccounts: {}, billAccounts: {} } },
     )
     expectInvariant(r)
     // The payment has no account and there is no default: unassigned.
@@ -117,8 +117,10 @@ describe('balance by account: assignment', () => {
       1,
     )
     expectInvariant(r)
-    expect(row(r, '1').endOfMonthPrimary).toEqual([0, -100])
-    expect(row(r, '2').endOfMonthPrimary).toEqual([0, 40])
+    // The 40 of income land in account 2 and are allocated to account 1 (the only spending account) on Dec 1.
+    expect(r.accountBalances.transfers).toEqual([{ date: '2026-12-01', fromId: '2', toId: '1', amountPrimary: 40, reason: 'allocation' }])
+    expect(row(r, '1').endOfMonthPrimary).toEqual([0, -60])
+    expect(row(r, '2').endOfMonthPrimary).toEqual([0, 0])
     // Income account first.
     expect(r.accountBalances.rows.map((a) => a.id)).toEqual(['2', '1'])
   })
@@ -141,7 +143,7 @@ describe('balance by account: credit cards', () => {
     ])
     expect(row(r, 'c').endOfMonthPrimary).toEqual([-800, -100, 0])
     expect(row(r, '1').endOfMonthPrimary).toEqual([3000, 2300, 2200])
-    expect(r.warnings.some((w) => w.code === 'overdraft')).toBe(false)
+    expect(r.warnings.some((w) => w.code === 'insufficientFunds')).toBe(false)
   })
 
   it('pay day 1 after cut 25 falls on the 1st of next month', () => {
@@ -217,8 +219,8 @@ describe('balance by account: credit cards', () => {
   })
 })
 
-describe('balance by account: top-ups and overdrafts', () => {
-  it('tops up the operating account from the income account on the day the salary arrives', () => {
+describe('balance by account: allocation, cover and shortages', () => {
+  it('allocates to the spending account what it needs on the day the salary arrives', () => {
     const r = run(
       [income({ id: 'salary', date: '2026-12-01', amount: 3000, currency: 'USD', destinationAccountId: 'wise', repeat: { every: 'month' } })],
       {
@@ -231,30 +233,34 @@ describe('balance by account: top-ups and overdrafts', () => {
       },
       accounts({
         incomeAccountId: 'wise',
-        operatingAccountIds: ['ab'],
         cards: [{ accountId: 'card', cutDay: 25, payDay: 1, fromAccountId: 'ab', rule: 'statement' }],
       }),
     )
     expectInvariant(r)
     expect(r.accountBalances.transfers).toEqual([
       { date: '2026-12-01', fromId: 'ab', toId: 'card', amountPrimary: 2500, reason: 'cardPayment' },
-      { date: '2026-12-01', fromId: 'wise', toId: 'ab', amountPrimary: 2393, reason: 'autoTopUp' },
+      { date: '2026-12-01', fromId: 'wise', toId: 'ab', amountPrimary: 2393, reason: 'allocation' },
     ])
-    const topUp = r.warnings.filter((w) => w.code === 'topUpNeeded')
-    expect(topUp).toHaveLength(1)
-    expect(topUp[0]).toMatchObject({ month: '2026-12', accountId: 'ab', date: '2026-12-01', amount: 2393 })
-    expect(topUp[0]!.message).toBe(
-      'ABANCA would be at -2393.00 EUR on 2026-12-01: transfer 2393.00 EUR (2658.89 USD) from Wise USD before that day',
-    )
     expect(row(r, 'ab').endOfMonthPrimary[1]).toBe(0)
-    // Wise: 450 + 2700 − 2393 = 757 EUR = 841.11 USD.
+    // Wise: 450 + 2700 − 2393 = 757 EUR = 841.11 USD (no fund configured: the residual stays).
     expect(row(r, 'wise').endOfMonthPrimary[1]).toBe(757)
     expect(row(r, 'wise').endOfMonth[1]).toBe(841.11)
     expect(r.accountBalances.rows.map((a) => a.id)).toEqual(['wise', 'ab', 'card'])
-    expect(r.warnings.some((w) => w.code === 'overdraft')).toBe(false)
+    expect(r.warnings.filter((w) => ['insufficientFunds', 'topUpNeeded', 'overdraft'].includes(w.code))).toEqual([])
   })
 
-  it('a non-operating account that goes negative raises overdraft (cards never do)', () => {
+  it('without income days, today covers the needs until the end of next month', () => {
+    const r = run(
+      [payment({ id: 'p', date: '2026-12-10', amount: 300, sourceAccountId: 'a' }), payment({ id: 'q', date: '2026-12-20', amount: 50, sourceAccountId: 'a' })],
+      { accounts: [account({ id: 'a', name: 'Small', currentBalance: 100 }), account({ id: 'b', name: 'Big', currentBalance: 1000 })] },
+      accounts({ incomeAccountId: 'b' }),
+    )
+    expectInvariant(r)
+    expect(r.accountBalances.transfers).toEqual([{ date: '2026-11-29', fromId: 'b', toId: 'a', amountPrimary: 250, reason: 'allocation' }])
+    expect(row(r, 'a').minPrimary).toBe(0)
+  })
+
+  it('without an income account only the fund covers, at the end of the day (cards never count as short)', () => {
     const r = run(
       [payment({ id: 'p', date: '2026-12-10', amount: 300, sourceAccountId: 'a' }), payment({ id: 'q', date: '2026-12-20', amount: 50, sourceAccountId: 'a' })],
       {
@@ -264,29 +270,47 @@ describe('balance by account: top-ups and overdrafts', () => {
           account({ id: 'c', name: 'Card', role: 'ccAsset', currentBalance: -400 }),
         ],
       },
+      accounts({ fundAccountId: 'b' }),
+    )
+    expectInvariant(r)
+    // Cover is aggregated per (from, to, month), dated at the first one: 200 on Dec 10 + 50 on Dec 20.
+    expect(r.accountBalances.transfers).toEqual([{ date: '2026-12-10', fromId: 'b', toId: 'a', amountPrimary: 250, reason: 'cover' }])
+    expect(row(r, 'a').minPrimary).toBe(0)
+    expect(r.warnings.some((w) => w.code === 'insufficientFunds')).toBe(false)
+  })
+
+  it('a shortage nobody can cover gives one insufficientFunds warning for the run', () => {
+    const r = run(
+      [payment({ id: 'p', date: '2026-12-10', amount: 300, sourceAccountId: 'a' }), payment({ id: 'q', date: '2026-12-20', amount: 50, sourceAccountId: 'a' })],
+      { accounts: [account({ id: 'a', name: 'Small', currentBalance: 100 }), account({ id: 'b', name: 'Big', currentBalance: 0 })] },
       accounts({ incomeAccountId: 'b' }),
     )
     expectInvariant(r)
-    const od = r.warnings.filter((w) => w.code === 'overdraft')
-    expect(od.map((w) => [w.month, w.accountId, w.date, w.amount])).toEqual([
-      ['2026-12', 'a', '2026-12-10', -250],
-    ]) // one warning per negative run, not one per month
-    expect(od[0]!.message).toBe('Small goes negative on 2026-12-10 (minimum -250.00 EUR on 2026-12-20); still negative at the end of the horizon — not in operatingAccountIds, so no automatic top-ups')
-    expect(od[0]!.cause).toBe('notOperating')
+    const w = r.warnings.filter((x) => x.code === 'insufficientFunds')
+    expect(w).toEqual([
+      {
+        code: 'insufficientFunds',
+        month: '2026-12',
+        accountId: 'a',
+        date: '2026-12-10',
+        amount: -250,
+        message: 'Not enough money in the income account and the fund from 2026-12-10: Small short 200.00 EUR (worst 250.00 EUR on 2026-12-20). Money sitting in other accounts is not used',
+      },
+    ])
+    expect(r.warnings.some((x) => x.code === 'overdraft' || x.code === 'topUpNeeded')).toBe(false)
     expect(row(r, 'a').minPrimary).toBe(-250)
     expect(row(r, 'a').minDate).toBe('2026-12-20')
-    expect(r.warnings.some((w) => w.code === 'topUpNeeded')).toBe(false)
   })
 })
 
 describe('accounts configuration', () => {
   it('old stored configs without accounts parse with the default', () => {
     const c = parseConfig({ horizonMonths: 6, rangeMode: 'max' })
-    expect(c.accounts).toEqual({ operatingAccountIds: [], cards: [], nonSpendingAccountIds: [], categoryAccounts: {}, billAccounts: {} })
-    expect(defaultConfig().accounts).toEqual({ operatingAccountIds: [], cards: [], nonSpendingAccountIds: [], categoryAccounts: {}, billAccounts: {} })
+    expect(c.accounts).toEqual({ cards: [], nonSpendingAccountIds: [], categoryAccounts: {}, billAccounts: {} })
+    expect(defaultConfig().accounts).toEqual({ cards: [], nonSpendingAccountIds: [], categoryAccounts: {}, billAccounts: {} })
     const { accounts: _omit, ...old } = defaultConfig()
     const strict = CashflowConfigSchema.safeParse(old)
-    expect(strict.success && strict.data.accounts).toEqual({ operatingAccountIds: [], cards: [], nonSpendingAccountIds: [], categoryAccounts: {}, billAccounts: {} })
+    expect(strict.success && strict.data.accounts).toEqual({ cards: [], nonSpendingAccountIds: [], categoryAccounts: {}, billAccounts: {} })
   })
 
   it('the tolerant parser keeps valid fields and drops invalid cards one by one', () => {
@@ -303,19 +327,19 @@ describe('accounts configuration', () => {
     })
     expect(c.accounts).toEqual({
       incomeAccountId: 'wise',
-      operatingAccountIds: [],
+      operatingAccountIds: 'nope', // deprecated: kept as stored (ignored; the engine warns deprecatedConfig)
       cards: [{ accountId: 'c', cutDay: 25, payDay: 1, fromAccountId: 'ab', rule: 'statement' }],
       nonSpendingAccountIds: [],
       categoryAccounts: {},
       billAccounts: {},
     })
-    expect(parseConfig({ accounts: 'broken' }).accounts).toEqual({ operatingAccountIds: [], cards: [], nonSpendingAccountIds: [], categoryAccounts: {}, billAccounts: {} })
+    expect(parseConfig({ accounts: 'broken' }).accounts).toEqual({ cards: [], nonSpendingAccountIds: [], categoryAccounts: {}, billAccounts: {} })
   })
 
   it('strict schema: rule fixed requires fixedAmount', () => {
     const base = defaultConfig()
     const card = { accountId: 'c', cutDay: 25, payDay: 1, fromAccountId: 'ab', rule: 'fixed' as const }
-    expect(CashflowConfigSchema.safeParse({ ...base, accounts: { operatingAccountIds: [], cards: [card] } }).success).toBe(false)
-    expect(CashflowConfigSchema.safeParse({ ...base, accounts: { operatingAccountIds: [], cards: [{ ...card, fixedAmount: 100 }] } }).success).toBe(true)
+    expect(CashflowConfigSchema.safeParse({ ...base, accounts: { cards: [card] } }).success).toBe(false)
+    expect(CashflowConfigSchema.safeParse({ ...base, accounts: { cards: [{ ...card, fixedAmount: 100 }] } }).success).toBe(true)
   })
 })

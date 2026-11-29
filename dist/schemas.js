@@ -32,7 +32,6 @@ export const DEFAULT_CONFIG = {
     fxOverrides: {},
     rangeMode: 'mid',
     accounts: {
-        operatingAccountIds: [],
         cards: [],
         nonSpendingAccountIds: [],
         categoryAccounts: {},
@@ -41,8 +40,22 @@ export const DEFAULT_CONFIG = {
 };
 /** A fresh copy of the default `accounts` configuration. */
 export function defaultAccountsConfig() {
-    return { operatingAccountIds: [], cards: [], nonSpendingAccountIds: [], categoryAccounts: {}, billAccounts: {} };
+    return { cards: [], nonSpendingAccountIds: [], categoryAccounts: {}, billAccounts: {} };
 }
+/**
+ * `accounts` options removed in 0.6.0: money between own accounts follows one automatic policy, so the
+ * configuration only holds real-world facts. They are still accepted (strict and tolerant schemas) and ignored;
+ * the engine emits one `deprecatedConfig` warning listing the ones present.
+ */
+export const DEPRECATED_ACCOUNT_KEYS = [
+    'operatingAccountIds',
+    'topUpSources',
+    'topUpSourcesByAccount',
+    'incomeBuffer',
+    'surplusDay',
+    'surplusMinBalance',
+    'prefundAccountIds',
+];
 /** Returns a fresh copy of the default configuration. */
 export function defaultConfig() {
     return {
@@ -335,17 +348,25 @@ export const CardConfigSchema = z
         seen.add(o.month);
     });
 });
-/** Per-account breakdown settings (balance by account, cards and automatic top-ups). */
+const deprecatedField = () => z.unknown().optional().describe('Deprecated, ignored since 0.6.0');
+/** Per-account breakdown settings (balance by account and cards): only real-world facts. */
 export const AccountsConfigSchema = z
     .object({
     incomeAccountId: z
         .string()
         .min(1)
         .optional()
-        .describe('Asset account that receives income by default and funds the automatic top-ups of the operating accounts'),
-    operatingAccountIds: z
-        .array(z.string().min(1))
-        .describe('Accounts kept at or above 0 with automatic transfers from incomeAccountId (in priority order)'),
+        .describe('Asset account that receives the salary (income by default); its main income of each month marks the allocation days'),
+    fundAccountId: z
+        .string()
+        .min(1)
+        .optional()
+        .describe("Asset account (not a card, different from incomeAccountId) where the money not needed by the other accounts is kept (savings / fund); it also backs any shortfall"),
+    surplusAccountId: z
+        .string()
+        .min(1)
+        .optional()
+        .describe('Legacy alias of fundAccountId (used only when fundAccountId is absent)'),
     defaultAccountId: z
         .string()
         .min(1)
@@ -364,36 +385,13 @@ export const AccountsConfigSchema = z
         .record(z.string().min(1))
         .optional()
         .describe('Bill id → account it is paid from (overrides the inference)'),
-    surplusAccountId: z
-        .string()
-        .min(1)
-        .optional()
-        .describe('Asset account (not a card, different from incomeAccountId) that receives what the income account has left over each month; needs incomeAccountId'),
-    surplusDay: z
-        .number()
-        .int()
-        .min(1)
-        .max(31)
-        .optional()
-        .describe('Day of the month the surplus is moved (clamped to the month length; default: the last day of each month)'),
-    incomeBuffer: z
-        .number()
-        .min(0)
-        .optional()
-        .describe("Amount, in the income account's currency, that stays in the income account when the surplus is moved (default 0)"),
-    topUpSources: z
-        .array(z.string().min(1))
-        .optional()
-        .describe('Ordered asset accounts (not cards) that fund the automatic top-ups of the operating accounts; a short account takes from the first with funds available, then the next. Absent: only incomeAccountId'),
-    topUpSourcesByAccount: z
-        .record(z.array(z.string().min(1)))
-        .optional()
-        .describe('Destination account id → ordered source ids. For a destination listed here ONLY those sources are used; the others use topUpSources. A source never tops itself up'),
-    surplusMinBalance: z
-        .number()
-        .min(0)
-        .optional()
-        .describe("Amount, in the surplus account's currency, that the surplus account keeps when it is used as a top-up source (default 0)"),
+    operatingAccountIds: deprecatedField(),
+    topUpSources: deprecatedField(),
+    topUpSourcesByAccount: deprecatedField(),
+    incomeBuffer: deprecatedField(),
+    surplusDay: deprecatedField(),
+    surplusMinBalance: deprecatedField(),
+    prefundAccountIds: deprecatedField(),
 })
     .strict();
 /** Keeps only the entries of a stored map whose value is a non-empty string (one bad entry does not drop the map). */
@@ -425,34 +423,20 @@ export const CashflowConfigSchema = z.object({
 const AccountsConfigReadSchema = z
     .object({
     incomeAccountId: z.string().min(1).optional().catch(undefined),
-    operatingAccountIds: z.array(z.string().min(1)).catch(() => []),
+    fundAccountId: z.string().min(1).optional().catch(undefined),
+    surplusAccountId: z.string().min(1).optional().catch(undefined),
     defaultAccountId: z.string().min(1).optional().catch(undefined),
     nonSpendingAccountIds: z.array(z.unknown()).catch(() => []).transform((xs) => xs.filter((x) => typeof x === 'string' && x.length > 0)),
     categoryAccounts: z.record(z.unknown()).catch(() => ({})).transform(validEntries),
     billAccounts: z.record(z.unknown()).catch(() => ({})).transform(validEntries),
-    surplusAccountId: z.string().min(1).optional().catch(undefined),
-    surplusDay: z.number().int().min(1).max(31).optional().catch(undefined),
-    incomeBuffer: z.number().min(0).optional().catch(undefined),
-    topUpSources: z
-        .array(z.unknown())
-        .optional()
-        .catch(undefined)
-        .transform((xs) => xs?.filter((x) => typeof x === 'string' && x.length > 0)),
-    topUpSourcesByAccount: z
-        .record(z.unknown())
-        .optional()
-        .catch(undefined)
-        .transform((m) => {
-        if (!m)
-            return undefined;
-        const out = {};
-        for (const [k, v] of Object.entries(m)) {
-            if (k && Array.isArray(v))
-                out[k] = v.filter((x) => typeof x === 'string' && x.length > 0);
-        }
-        return out;
-    }),
-    surplusMinBalance: z.number().min(0).optional().catch(undefined),
+    // Deprecated (ignored since 0.6.0): kept as stored so the engine can say which ones to remove.
+    operatingAccountIds: z.unknown().optional(),
+    topUpSources: z.unknown().optional(),
+    topUpSourcesByAccount: z.unknown().optional(),
+    incomeBuffer: z.unknown().optional(),
+    surplusDay: z.unknown().optional(),
+    surplusMinBalance: z.unknown().optional(),
+    prefundAccountIds: z.unknown().optional(),
     cards: z
         .array(z.unknown())
         .catch(() => [])
@@ -463,7 +447,6 @@ const AccountsConfigReadSchema = z
 })
     .transform((a) => {
     const out = {
-        operatingAccountIds: a.operatingAccountIds,
         cards: a.cards,
         nonSpendingAccountIds: a.nonSpendingAccountIds,
         categoryAccounts: a.categoryAccounts,
@@ -471,20 +454,15 @@ const AccountsConfigReadSchema = z
     };
     if (a.incomeAccountId !== undefined)
         out.incomeAccountId = a.incomeAccountId;
-    if (a.defaultAccountId !== undefined)
-        out.defaultAccountId = a.defaultAccountId;
+    if (a.fundAccountId !== undefined)
+        out.fundAccountId = a.fundAccountId;
     if (a.surplusAccountId !== undefined)
         out.surplusAccountId = a.surplusAccountId;
-    if (a.surplusDay !== undefined)
-        out.surplusDay = a.surplusDay;
-    if (a.incomeBuffer !== undefined)
-        out.incomeBuffer = a.incomeBuffer;
-    if (a.topUpSources !== undefined)
-        out.topUpSources = a.topUpSources;
-    if (a.topUpSourcesByAccount !== undefined)
-        out.topUpSourcesByAccount = a.topUpSourcesByAccount;
-    if (a.surplusMinBalance !== undefined)
-        out.surplusMinBalance = a.surplusMinBalance;
+    if (a.defaultAccountId !== undefined)
+        out.defaultAccountId = a.defaultAccountId;
+    for (const k of DEPRECATED_ACCOUNT_KEYS)
+        if (a[k] !== undefined)
+            out[k] = a[k];
     return out;
 })
     .catch(() => defaultAccountsConfig());

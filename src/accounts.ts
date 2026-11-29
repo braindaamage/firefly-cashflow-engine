@@ -1,7 +1,9 @@
 /**
  * Balance by account: breaks the projected total balance down per asset
  * account with a daily ledger in the primary currency (card statements and
- * payments, automatic top-ups of the operating accounts and overdrafts).
+ * payments, and the single automatic policy that moves money between own
+ * accounts: allocation on allocation days, the income account's residual to the
+ * fund, a cover safety net at the end of each day and total shortages).
  *
  * It only redistributes what the projection already counts: every flow comes
  * from a cell of `values` (index 0 = what is still pending this month) and the
@@ -9,7 +11,7 @@
  * equals `balance` month by month.
  */
 import { addDays, addMonthsToMonth, dayDiff, firstDayOfMonth, lastDayOfMonth, monthOf } from './dates.js'
-import { defaultAccountsConfig, UNCATEGORIZED } from './schemas.js'
+import { defaultAccountsConfig, DEPRECATED_ACCOUNT_KEYS, UNCATEGORIZED } from './schemas.js'
 import type {
   AccountAssignment,
   AccountBalanceRow,
@@ -198,48 +200,27 @@ export function computeAccountBalances(input: AccountBalancesInput): AccountBala
   for (const [billId, id] of Object.entries(accCfg.billAccounts ?? {})) usable(id, `accounts.billAccounts["${billId}"]`)
   let incomeId: string | null = accCfg.incomeAccountId ?? null
   if (incomeId && (!ledger.has(incomeId) || ledger.get(incomeId)!.kind === 'card')) {
-    configIssue(`accounts.incomeAccountId ${incomeId} is not an active, non-card asset account included in the balance: no automatic top-ups`, incomeId)
+    configIssue(`accounts.incomeAccountId ${incomeId} is not an active, non-card asset account included in the balance: no allocation`, incomeId)
     incomeId = null
   }
-  let surplusId: string | null = accCfg.surplusAccountId ?? null
-  if (surplusId && (!ledger.has(surplusId) || ledger.get(surplusId)!.kind === 'card' || surplusId === accCfg.incomeAccountId)) {
-    configIssue(`accounts.surplusAccountId ${surplusId} is not an active, non-card asset account included in the balance and different from incomeAccountId: no surplus transfers`, surplusId)
-    surplusId = null
+  // fundAccountId, or the legacy surplusAccountId when it is absent.
+  const fundKey = accCfg.fundAccountId !== undefined ? 'fundAccountId' : 'surplusAccountId'
+  let fundId: string | null = accCfg.fundAccountId ?? accCfg.surplusAccountId ?? null
+  if (fundId && (!ledger.has(fundId) || ledger.get(fundId)!.kind === 'card' || fundId === accCfg.incomeAccountId)) {
+    configIssue(`accounts.${fundKey} ${fundId} is not an active, non-card asset account included in the balance and different from incomeAccountId: no fund account`, fundId)
+    fundId = null
   }
-  // Top-up sources, in priority order. Absent → only the income account (the behaviour before topUpSources existed).
-  const customSources = accCfg.topUpSources !== undefined
-  const sourceIds: string[] = []
-  const validSource = (id: string, what: string): boolean => {
-    const acc = ledger.get(id)
-    if (acc && acc.kind !== 'card') return true
-    configIssue(`${what}: ${id} is not an active, non-card asset account included in the balance: skipped`, id)
-    return false
-  }
-  if (customSources) {
-    for (const id of accCfg.topUpSources ?? []) {
-      if (validSource(id, 'accounts.topUpSources') && !sourceIds.includes(id)) sourceIds.push(id)
-    }
-  } else if (incomeId) {
-    sourceIds.push(incomeId)
-  }
-  // Per-account sources: for those destinations ONLY these sources are used.
-  const byAccountIds = new Map<string, string[]>()
-  for (const [dest, list] of Object.entries(accCfg.topUpSourcesByAccount ?? {})) {
-    if (!validSource(dest, `accounts.topUpSourcesByAccount["${dest}"] (destination)`)) continue
-    const ids: string[] = []
-    for (const id of list) {
-      if (validSource(id, `accounts.topUpSourcesByAccount["${dest}"]`) && !ids.includes(id)) ids.push(id)
-    }
-    byAccountIds.set(dest, ids)
-  }
-  const operating: string[] = []
-  for (const id of accCfg.operatingAccountIds) {
-    const acc = ledger.get(id)
-    if (!acc || acc.kind === 'card') {
-      configIssue(`Operating account ${id} is not an active, non-card asset account included in the balance: ignored`, id)
-    } else if (id !== incomeId && !operating.includes(id)) {
-      operating.push(id)
-    }
+  // Options removed in 0.6.0: accepted and ignored, one warning listing them.
+  // Empty lists/objects and null were the old defaults: only a meaningful value is worth a warning.
+  const meaningful = (v: unknown): boolean =>
+    v !== undefined && v !== null && !(Array.isArray(v) && v.length === 0) && !(typeof v === 'object' && !Array.isArray(v) && Object.keys(v as object).length === 0)
+  const deprecated = DEPRECATED_ACCOUNT_KEYS.filter((k) => meaningful(accCfg[k]))
+  if (deprecated.length > 0) {
+    const one = deprecated.length === 1
+    warnings.push({
+      code: 'deprecatedConfig',
+      message: `accounts: ${deprecated.join(', ')} ${one ? 'is' : 'are'} ignored since 0.6.0 (money between own accounts follows one automatic policy): remove ${one ? 'it' : 'them'} from the configuration`,
+    })
   }
   const cards: CardState[] = []
   for (const cfg of accCfg.cards) {
@@ -380,90 +361,102 @@ export function computeAccountBalances(input: AccountBalancesInput): AccountBala
   }
 
   // ── Daily ledger ──
-  // Card payments are listed one by one; top-ups are aggregated per (source, receiving account, month) in the output.
+  // Card payments are listed one by one; allocation, fund and cover transfers are aggregated per (reason, from, to, month).
   const transfers: (ProjectedTransfer & { raw: number })[] = []
-  const topUpTransfers = new Map<string, ProjectedTransfer & { raw: number }>()
+  const aggregated = new Map<string, ProjectedTransfer & { raw: number }>()
   const transfer = (date: string, from: LedgerAccount, to: LedgerAccount, amount: number, reason: ProjectedTransfer['reason']): void => {
     from.bal -= amount
     to.bal += amount
-    if (reason === 'autoTopUp') {
-      const key = `${from.id}|${to.id}|${monthOf(date)}`
-      const prev = topUpTransfers.get(key)
-      if (prev) {
-        prev.raw += amount
-        return
-      }
-      const t = { date, fromId: from.id, toId: to.id, amountPrimary: 0, reason, raw: amount }
-      topUpTransfers.set(key, t)
-      transfers.push(t)
+    if (reason === 'cardPayment') {
+      transfers.push({ date, fromId: from.id, toId: to.id, amountPrimary: 0, reason, raw: amount })
       return
     }
-    transfers.push({ date, fromId: from.id, toId: to.id, amountPrimary: 0, reason, raw: amount })
+    const key = `${reason}|${from.id}|${to.id}|${monthOf(date)}`
+    const prev = aggregated.get(key)
+    if (prev) {
+      prev.raw += amount
+      return
+    }
+    const t = { date, fromId: from.id, toId: to.id, amountPrimary: 0, reason, raw: amount }
+    aggregated.set(key, t)
+    transfers.push(t)
   }
-  const topUps = new Map<string, { acc: LedgerAccount; month: string; date: string; before: number; total: number; parts: Map<LedgerAccount, number> }>()
-  // One overdraft warning per negative run of an account (from the day it goes negative until it is back ≥ 0).
-  type OverdraftRun = {
-    acc: LedgerAccount
-    month: string
-    date: string
-    min: number
-    minDate: string
-    endDate: string | null
-    cause?: Warning['cause']
-    suffix: string
-  }
-  const overdraftRuns: OverdraftRun[] = []
-  const openRuns = new Map<string, OverdraftRun>()
   const all = [...ledger.values(), unassigned]
   const incomeAcc = incomeId ? ledger.get(incomeId)! : null
-  const surplusAcc = surplusId && incomeAcc ? ledger.get(surplusId)! : null
-  const defaultSources = sourceIds.map((id) => ledger.get(id)!)
-  const byAccountSources = new Map<string, LedgerAccount[]>()
-  for (const [dest, ids] of byAccountIds) byAccountSources.set(dest, ids.map((id) => ledger.get(id)!))
-  /** Sources of a destination account: its own list when configured, else the default ones (never itself). */
-  const sourcesOf = (acc: LedgerAccount): LedgerAccount[] => (byAccountSources.get(acc.id) ?? defaultSources).filter((x) => x !== acc)
+  const fundAcc = fundId ? ledger.get(fundId)! : null
+  /** Accounts that back the others, in order: the income account, then the fund. */
+  const sources = [incomeAcc, fundAcc].filter((x): x is LedgerAccount => x !== null)
 
-  // ── Reserve of an account: what it will still pay itself this month ──
+  // ── Estimated card payments and reserves ──
   // Pay dates of the cards paid from each account (same schedule as the loop: cuts before today and in the horizon).
   const reservedCardDates = new Map<string, { card: CardState; month: string }[]>()
-  {
-    for (const card of cards) {
-      if (card.from === UNASSIGNED_ACCOUNT) continue
-      const cuts: string[] = []
-      const thisMonthCut = dayOf(monthOf(today), card.cfg.cutDay)
-      cuts.push(thisMonthCut < today ? thisMonthCut : dayOf(addMonthsToMonth(monthOf(today), -1), card.cfg.cutDay))
-      for (const m of months) {
-        const c = dayOf(m, card.cfg.cutDay)
-        if (c >= today) cuts.push(c)
-      }
-      for (const cut of cuts) {
-        const pay = payDateAfter(cut, card.cfg.payDay)
-        if (pay < today || pay > horizonEnd) continue
-        const list = reservedCardDates.get(pay) ?? []
-        list.push({ card, month: monthOf(pay) })
-        reservedCardDates.set(pay, list)
-      }
+  for (const card of cards) {
+    if (card.from === UNASSIGNED_ACCOUNT) continue
+    const cuts: string[] = []
+    const thisMonthCut = dayOf(monthOf(today), card.cfg.cutDay)
+    cuts.push(thisMonthCut < today ? thisMonthCut : dayOf(addMonthsToMonth(monthOf(today), -1), card.cfg.cutDay))
+    for (const m of months) {
+      const c = dayOf(m, card.cfg.cutDay)
+      if (c >= today) cuts.push(c)
+    }
+    for (const cut of cuts) {
+      const pay = payDateAfter(cut, card.cfg.payDay)
+      if (pay < today || pay > horizonEnd) continue
+      const list = reservedCardDates.get(pay) ?? []
+      list.push({ card, month: monthOf(pay) })
+      reservedCardDates.set(pay, list)
     }
   }
-  /** Outflows assigned to `acc` dated after `date` up to `end` (inclusive) (card payments paid from it are estimated). */
+  /** Estimated card payments taken from `acc` on day `d`: the month's override, the fixed amount (capped by the debt) or the statement. */
+  const cardOutOn = (acc: LedgerAccount, d: string): number => {
+    let r = 0
+    for (const { card, month } of reservedCardDates.get(d) ?? []) {
+      if (card.from !== acc.id) continue
+      const override = card.cfg.paymentOverrides?.find((o) => o.month === month)
+      if (override) r += override.amount * card.acc.factor
+      // A fixed payment never exceeds the card's debt (same cap as the payment itself).
+      else if (card.cfg.rule === 'fixed') r += Math.min((card.cfg.fixedAmount ?? 0) * card.acc.factor, Math.max(0, -card.acc.bal))
+      else r += cardPayments.get(d)?.find((p) => p.card === card)?.due ?? Math.max(0, -card.acc.bal)
+    }
+    return r
+  }
+  /** Outflows assigned to `acc` dated after `date` up to `end` (inclusive), card payments from it included (estimated). */
   const reserveAfter = (acc: LedgerAccount, date: string, end: string): number => {
     let r = 0
     for (let d = addDays(date, 1); d <= end; d = addDays(d, 1)) {
       for (const e of byDay.get(d) ?? []) if (e.phase === 'out' && e.acc === acc.id && e.delta < 0) r -= e.delta
-      for (const { card, month } of reservedCardDates.get(d) ?? []) {
-        if (card.from !== acc.id) continue
-        const override = card.cfg.paymentOverrides?.find((o) => o.month === month)
-        if (override) r += override.amount * card.acc.factor
-        // A fixed payment never exceeds the card's debt (same cap as the payment itself).
-        else if (card.cfg.rule === 'fixed') r += Math.min((card.cfg.fixedAmount ?? 0) * card.acc.factor, Math.max(0, -card.acc.bal))
-        else r += cardPayments.get(d)?.find((p) => p.card === card)?.due ?? Math.max(0, -card.acc.bal)
-      }
+      r += cardOutOn(acc, d)
     }
     return r
   }
+  /**
+   * What `acc` needs, cumulatively, to stay ≥ 0 at the end of each day of [date, end], projecting from its current
+   * balance only its own flows and estimated card payments: entry k is −(lowest end-of-day balance up to day k), ≥ 0.
+   * The last entry is the account's need for the whole window.
+   */
+  const needCurve = (acc: LedgerAccount, date: string, end: string): number[] => {
+    let bal = acc.bal
+    let low = Math.min(0, bal)
+    const curve = [-low]
+    for (let d = addDays(date, 1); d <= end; d = addDays(d, 1)) {
+      for (const e of byDay.get(d) ?? []) if (e.acc === acc.id) bal += e.delta
+      bal -= cardOutOn(acc, d)
+      if (bal < low) low = bal
+      curve.push(-low)
+    }
+    return curve
+  }
 
+  // ── Spending accounts and allocation days ──
+  // Spending accounts: non-card ledger assets other than the income and fund accounts with any assigned outflow or card payment from them.
+  const spendingIds = new Set<string>()
+  for (const list of byDay.values()) for (const e of list) if (e.phase === 'out' && e.delta < 0) spendingIds.add(e.acc)
+  for (const card of cards) spendingIds.add(card.from)
+  const byName = (a: LedgerAccount, b: LedgerAccount): number => a.name.localeCompare(b.name) || a.id.localeCompare(b.id)
+  const spending = [...ledger.values()]
+    .filter((a) => a.kind === 'asset' && a !== incomeAcc && a !== fundAcc && spendingIds.has(a.id))
+    .sort(byName)
   // Main income of each account per month: the day of its largest income flow that month (ties → earliest).
-  // Only these set the reserve window, so a small refund or a one-off interest payment does not move it.
   const mainIncome = new Map<string, Map<string, { day: string; amount: number }>>()
   for (const [d, list] of byDay) {
     for (const e of list) {
@@ -475,28 +468,35 @@ export function computeAccountBalances(input: AccountBalancesInput): AccountBala
       mainIncome.set(e.acc, perMonth)
     }
   }
-  /**
-   * Last day covered by the reserve of `acc` at `date`: never before `monthEnd`; extended to the day before the
-   * account's next main income when that income falls in the following month (an account paid at the end of the
-   * month keeps what it owes until the next salary). Further incomes (quarterly, yearly, one-off) do not extend it.
-   */
-  const reserveEnd = (acc: LedgerAccount, date: string, monthEnd: string): string => {
-    const perMonth = mainIncome.get(acc.id)
-    if (!perMonth) return monthEnd
-    // This month's main income still ahead: it replenishes the account, so the month is enough.
-    const thisMonth = perMonth.get(monthOf(monthEnd))
-    if (thisMonth && thisMonth.day > date) return monthEnd
-    // Otherwise cover until the day before next month's main income (if any), never less than the month.
-    const next = perMonth.get(addMonthsToMonth(monthOf(monthEnd), 1))
-    if (!next) return monthEnd
-    const end = addDays(next.day, -1)
-    return end > monthEnd ? end : monthEnd
+  // Allocation days: today and each main-income day of the income account (none without an income account).
+  const allocationDays: string[] = []
+  if (incomeAcc) {
+    const days = new Set<string>([today])
+    for (const { day } of mainIncome.get(incomeAcc.id)?.values() ?? []) if (day >= today && day <= horizonEnd) days.add(day)
+    allocationDays.push(...[...days].sort())
   }
-
-  /** What a source can give: its balance minus its own payments until its reserve end and, for the surplus account, its minimum. */
-  const availableFrom = (src: LedgerAccount, date: string, monthEnd: string): number => {
-    const minimum = src.id === surplusId ? (accCfg.surplusMinBalance ?? 0) * src.factor : 0
-    return Math.max(0, src.bal - reserveAfter(src, date, reserveEnd(src, date, monthEnd)) - minimum)
+  const allocationSet = new Set(allocationDays)
+  /** Last day of the window that starts at `date`: the day before the next allocation day, else the end of the following month (capped at the horizon). */
+  const windowEnd = (date: string): string => {
+    const next = allocationDays.find((d) => d > date)
+    if (next) return addDays(next, -1)
+    const end = lastDayOfMonth(addMonthsToMonth(monthOf(date), 1))
+    return end < horizonEnd ? end : horizonEnd
+  }
+  /** What a source can give at `date`: its balance above its own payments until `end`. */
+  const availableFrom = (src: LedgerAccount, date: string, end: string): number => Math.max(0, src.bal - reserveAfter(src, date, end))
+  /** Moves up to `amount` to `to` from the sources in order (never from itself); returns what is still missing. */
+  const takeFromSources = (date: string, to: LedgerAccount, amount: number, end: string, reason: ProjectedTransfer['reason']): number => {
+    let missing = amount
+    for (const src of sources) {
+      if (missing <= EPS) break
+      if (src === to) continue
+      const give = Math.min(missing, availableFrom(src, date, end))
+      if (give <= EPS) continue
+      transfer(date, src, to, give, reason)
+      missing -= give
+    }
+    return missing
   }
 
   // ── Minimum total balance before each month's main income ──
@@ -519,6 +519,14 @@ export function computeAccountBalances(input: AccountBalancesInput): AccountBala
   const minTotal = new Array<number>(n).fill(0)
   const minTotalDate = new Array<string | null>(n).fill(null)
   minTotal[0] = totalNow()
+
+  // Total shortages: one run per stretch of consecutive days with some non-card asset account still below 0.
+  type ShortRun = { date: string; month: string; first: { acc: LedgerAccount; short: number }[]; worst: number; worstDate: string }
+  const shortRuns: ShortRun[] = []
+  let openShort: ShortRun | null = null
+  const assets = [...ledger.values()].filter((a) => a.kind === 'asset')
+  // Cover order: spending accounts, then the income account and the fund, then any other asset.
+  const coverOrder = [...spending, ...sources, ...assets.filter((a) => !spending.includes(a) && !sources.includes(a)).sort(byName)]
 
   let idx = 0
   for (let date = today; date <= horizonEnd; date = addDays(date, 1)) {
@@ -554,89 +562,50 @@ export function computeAccountBalances(input: AccountBalancesInput): AccountBala
     }
     // 3. other outflows
     for (const e of entries) if (e.phase === 'out') accOf(e.acc).bal += e.delta
-    // 4. automatic top-ups: each short operating account takes from its sources in order (never from itself).
-    //    Run again after the surplus (6b) so accounts fed by the surplus account get that day's surplus.
-    const runTopUps = (): void => {
-      for (const id of operating) {
-        const acc = ledger.get(id)!
-        if (acc.bal >= -EPS) continue
-        const before = acc.bal
-        for (const src of sourcesOf(acc)) {
-          if (acc.bal >= -EPS) break
-          const amount = Math.min(-acc.bal, availableFrom(src, date, lastDayOfMonth(month)))
-          if (amount <= EPS) continue
-          transfer(date, src, acc, amount, 'autoTopUp')
-          const key = `${id}|${month}`
-          const t = topUps.get(key)
-          if (t) {
-            t.total += amount
-            t.parts.set(src, (t.parts.get(src) ?? 0) + amount)
-          } else topUps.set(key, { acc, month, date, before, total: amount, parts: new Map([[src, amount]]) })
-        }
-      }
-    }
-    runTopUps()
-    // 5. statement cuts (end of day)
+    // 4. statement cuts (end of day)
     for (const card of cards) {
       if (date === dayOf(month, card.cfg.cutDay)) schedulePayment(card, date, Math.max(0, -card.acc.bal))
     }
-    // 6. surplus: on the surplus day, what the income account keeps beyond its own reserve and buffer goes to the surplus account
-    if (incomeAcc && surplusAcc) {
-      const end = lastDayOfMonth(month)
-      const surplusDate = accCfg.surplusDay === undefined ? end : dayOf(month, accCfg.surplusDay)
-      if (date === surplusDate) {
-        const amount = Math.max(0, incomeAcc.bal - reserveAfter(incomeAcc, date, reserveEnd(incomeAcc, date, end)) - (accCfg.incomeBuffer ?? 0) * incomeAcc.factor)
-        if (amount > EPS) transfer(date, incomeAcc, surplusAcc, amount, 'surplus')
+    const end = windowEnd(date)
+    // 5. allocation: each spending account gets what it needs until the next allocation day, then the income
+    //    account's residual (above its own reserve) goes to the fund.
+    //    Needs are served in date order (earliest first, then by account name), so when money is short an early
+    //    payment is not starved by a later one; with enough money each account gets exactly its need.
+    if (incomeAcc && allocationSet.has(date)) {
+      const curves = spending.map((acc) => ({ acc, curve: needCurve(acc, date, end), given: 0 }))
+      const days = curves[0]?.curve.length ?? 0
+      for (let k = 0; k < days; k++) {
+        for (const c of curves) {
+          const missing = c.curve[k]! - c.given
+          if (missing <= EPS) continue
+          c.given += missing - takeFromSources(date, c.acc, missing, end, 'allocation')
+        }
+      }
+      if (fundAcc) {
+        const residual = availableFrom(incomeAcc, date, end)
+        if (residual > EPS) transfer(date, incomeAcc, fundAcc, residual, 'fund')
       }
     }
-    // 6b. second top-up pass: an account whose sources include the surplus account can use what just arrived
-    runTopUps()
-    // 7. overdrafts, minimums and month ends
+    // 6. cover: any non-card asset account below 0 takes from the income account, then the fund.
+    for (const acc of coverOrder) if (acc.bal < -EPS) takeFromSources(date, acc, -acc.bal, end, 'cover')
+    // 7. minimums, total shortages and month ends
     for (const acc of all) {
       if (acc.bal < acc.min) {
         acc.min = acc.bal
         acc.minDate = date
       }
-      if (acc.kind !== 'asset') continue
-      const run = openRuns.get(acc.id)
-      if (acc.bal < -EPS) {
-        if (!run) {
-          let cause: OverdraftRun['cause']
-          let suffix = ''
-          if (acc !== incomeAcc) {
-            const others = sourcesOf(acc)
-            const perAccount = byAccountSources.has(acc.id)
-            if (others.length > 0 && operating.includes(acc.id)) {
-              cause = 'insufficientFunds'
-              const names = others.map((x) => x.name).join(', ')
-              if (perAccount) {
-                suffix = ` — not enough in ${names} (the ${others.length === 1 ? 'only top-up source' : 'top-up sources'} for ${acc.name}): short ${fmt(-acc.bal / acc.factor)} ${acc.currency} on ${date}`
-              } else if (customSources) {
-                suffix = ` — not enough funds overall: no top-up source (${names}) had anything available after its own payments`
-              } else {
-                suffix = ` — not enough funds overall: the income account (${others[0]!.name}) had nothing available after its own payments this month`
-              }
-            } else if (!operating.includes(acc.id)) {
-              cause = 'notOperating'
-              suffix = ' — not in operatingAccountIds, so no automatic top-ups'
-            } else {
-              // Code kept as 'noIncomeAccount' for back-compat: it now means "no top-up source configured".
-              cause = 'noIncomeAccount'
-              suffix = customSources || perAccount ? ' — no top-up source configured, so no automatic top-ups' : ' — no income account configured, so no automatic top-ups'
-            }
-          }
-          const r: OverdraftRun = { acc, month, date, min: acc.bal, minDate: date, endDate: null, ...(cause ? { cause } : {}), suffix }
-          overdraftRuns.push(r)
-          openRuns.set(acc.id, r)
-        } else if (acc.bal < run.min) {
-          run.min = acc.bal
-          run.minDate = date
-        }
-      } else if (run) {
-        run.endDate = date
-        openRuns.delete(acc.id)
-      }
     }
+    const short = assets.filter((a) => a.bal < -EPS).map((acc) => ({ acc, short: -acc.bal }))
+    if (short.length > 0) {
+      const totalShort = short.reduce((s, x) => s + x.short, 0)
+      if (!openShort) {
+        openShort = { date, month, first: short.sort((a, b) => b.short - a.short), worst: totalShort, worstDate: date }
+        shortRuns.push(openShort)
+      } else if (totalShort > openShort.worst + EPS) {
+        openShort.worst = totalShort
+        openShort.worstDate = date
+      }
+    } else openShort = null
     if (date === lastDayOfMonth(month)) for (const acc of all) acc.eom[idx] = acc.bal
     const total = totalNow()
     const inc = incomeDate[idx]!
@@ -647,34 +616,28 @@ export function computeAccountBalances(input: AccountBalancesInput): AccountBala
     if (date === lastDayOfMonth(month) && idx + 1 < n) minTotal[idx + 1] = total
   }
 
-  for (const t of topUps.values()) {
-    const parts = [...t.parts]
-    let from: string
-    if (parts.length === 1) {
-      const [src, amt] = parts[0]!
-      const srcPart = src.currency !== t.acc.currency ? ` (${fmt(amt / src.factor)} ${src.currency})` : ''
-      from = `${fmt(t.total / t.acc.factor)} ${t.acc.currency}${srcPart} from ${src.name}`
-    } else {
-      from = parts.map(([src, amt]) => `${fmt(amt / t.acc.factor)} ${t.acc.currency} from ${src.name}`).join(' and ')
-    }
-    warnings.push({
-      code: 'topUpNeeded',
-      month: t.month,
-      accountId: t.acc.id,
-      date: t.date,
-      amount: round2(t.total),
-      message: `${t.acc.name} would be at ${fmt(t.before / t.acc.factor)} ${t.acc.currency} on ${t.date}: transfer ${from} before that day`,
-    })
+  // Runs that start in the same month as, or the month after, the previous one are merged into one warning.
+  const merged: (ShortRun & { lastMonth: string; runs: number })[] = []
+  for (const r of shortRuns) {
+    const prev = merged[merged.length - 1]
+    if (prev && (r.month === prev.lastMonth || r.month === addMonthsToMonth(prev.lastMonth, 1))) {
+      prev.lastMonth = r.month
+      prev.runs++
+      if (r.worst > prev.worst) {
+        prev.worst = r.worst
+        prev.worstDate = r.worstDate
+      }
+    } else merged.push({ ...r, lastMonth: r.month, runs: 1 })
   }
-  for (const o of overdraftRuns) {
+  for (const r of merged) {
+    const who = r.first.map(({ acc, short }) => `${acc.name} short ${fmt(short / acc.factor)} ${acc.currency}`).join(', ')
     warnings.push({
-      code: 'overdraft',
-      ...(o.cause ? { cause: o.cause } : {}),
-      month: o.month,
-      accountId: o.acc.id,
-      date: o.date,
-      amount: round2(o.min),
-      message: `${o.acc.name} goes negative on ${o.date} (minimum ${fmt(o.min / o.acc.factor)} ${o.acc.currency} on ${o.minDate}); ${o.endDate ? `back to ≥ 0 on ${o.endDate}` : 'still negative at the end of the horizon'}${o.suffix}`,
+      code: 'insufficientFunds',
+      month: r.month,
+      accountId: r.first[0]!.acc.id,
+      date: r.date,
+      amount: round2(-r.worst),
+      message: `Not enough money in the income account and the fund from ${r.date}: ${who} (worst ${fmt(r.worst)} ${primary} on ${r.worstDate}${r.runs > 1 ? `; ${r.runs} short periods until ${r.lastMonth}` : ''}). Money sitting in other accounts is not used`,
     })
   }
 
@@ -713,8 +676,7 @@ export function computeAccountBalances(input: AccountBalancesInput): AccountBala
     if (acc && !ordered.includes(acc)) ordered.push(acc)
   }
   if (incomeAcc) push(incomeAcc)
-  for (const id of operating) push(ledger.get(id))
-  const byName = (a: LedgerAccount, b: LedgerAccount): number => a.name.localeCompare(b.name) || a.id.localeCompare(b.id)
+  if (fundAcc) push(fundAcc)
   for (const acc of [...ledger.values()].filter((a) => a.kind === 'asset').sort(byName)) push(acc)
   for (const acc of [...ledger.values()].filter((a) => a.kind === 'card').sort(byName)) push(acc)
 

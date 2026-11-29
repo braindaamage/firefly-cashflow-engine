@@ -9,7 +9,7 @@ function run(items: Item[], d: Partial<ProjectionData>, c: Partial<CashflowConfi
   return computeProjection({ today: TODAY, data: data(d), config: config({ horizonMonths, ...c }), items })
 }
 function accounts(p: Partial<AccountsConfig>): { accounts: AccountsConfig } {
-  return { accounts: { operatingAccountIds: [], cards: [], nonSpendingAccountIds: [], categoryAccounts: {}, billAccounts: {}, ...p } }
+  return { accounts: { cards: [], nonSpendingAccountIds: [], categoryAccounts: {}, billAccounts: {}, ...p } }
 }
 const row = (r: ProjectionResult, id: string) => r.accountBalances.rows.find((a) => a.id === id)!
 function expectInvariant(r: ProjectionResult) {
@@ -114,34 +114,29 @@ describe('reserve until the next income', () => {
     payment({ id: 'p9', date: '2026-12-09', amount: 200, sourceAccountId: 'wise' }),
     payment({ id: 'p27', date: '2026-12-27', amount: 300, sourceAccountId: 'wise' }),
   ]
-  const cfg = accounts({ incomeAccountId: 'wise', surplusAccountId: 'tr' })
+  const cfg = accounts({ incomeAccountId: 'wise', fundAccountId: 'tr' })
 
-  it('the month-end surplus keeps what the account pays until the next salary', () => {
+  it('the residual to the fund keeps what the account pays until the next salary', () => {
     const r = run([salary({ destinationAccountId: 'wise' }), ...bills], accs, cfg)
     expectInvariant(r)
-    const surplus = r.accountBalances.transfers.filter((t) => t.reason === 'surplus')
-    // 3000 − (100 + 200 + 300) paid in December before the salary of Dec 31
-    expect(surplus[0]).toMatchObject({ date: '2026-11-30', fromId: 'wise', toId: 'tr', amountPrimary: 2400 })
+    const fund = r.accountBalances.transfers.filter((t) => t.reason === 'fund')
+    // Today's window ends the day before the salary of Dec 31: 3000 − (100 + 200 + 300).
+    expect(fund[0]).toMatchObject({ date: '2026-11-29', fromId: 'wise', toId: 'tr', amountPrimary: 2400 })
     expect(row(r, 'wise').minPrimary).toBe(0)
-    expect(r.warnings.filter((w) => w.code === 'overdraft')).toEqual([])
+    expect(r.warnings.filter((w) => w.code === 'insufficientFunds')).toEqual([])
   })
-  it('a source without own income keeps the end-of-month reserve', () => {
-    // Only the Nov-30 payment is reserved: nothing is paid later this month, so 3000 is all available.
+  it('without income days the window runs to the end of next month', () => {
     const r = run([payment({ id: 'dec', date: '2026-12-05', amount: 100, sourceAccountId: 'wise' })], accs, cfg)
-    expect(r.accountBalances.transfers.find((t) => t.reason === 'surplus')).toMatchObject({ date: '2026-11-30', amountPrimary: 3000 })
+    expect(r.accountBalances.transfers.find((t) => t.reason === 'fund')).toMatchObject({ date: '2026-11-29', amountPrimary: 2900 })
   })
-  it('incomeBuffer still adds to the reserve', () => {
-    const r = run([salary({ destinationAccountId: 'wise' }), ...bills], accs, accounts({ incomeAccountId: 'wise', surplusAccountId: 'tr', incomeBuffer: 400 }))
-    expect(r.accountBalances.transfers.find((t) => t.reason === 'surplus')).toMatchObject({ amountPrimary: 2000 })
-  })
-  it('top-ups from the income account also respect it', () => {
+  it('allocation from the income account also respects it', () => {
     const r = run(
       [salary({ destinationAccountId: 'wise' }), ...bills, payment({ id: 'big', date: '2026-11-30', amount: 5000, sourceAccountId: 'ab' })],
       { accounts: [...accs.accounts, account({ id: 'ab', name: 'BBVA', currentBalance: 0 })] },
-      accounts({ incomeAccountId: 'wise', operatingAccountIds: ['ab'] }),
+      accounts({ incomeAccountId: 'wise' }),
     )
     expectInvariant(r)
-    const t = r.accountBalances.transfers.find((x) => x.reason === 'autoTopUp')!
+    const t = r.accountBalances.transfers.find((x) => x.reason === 'allocation')!
     expect(t.amountPrimary).toBe(2400) // not 3000: Dec 1/9/27 payments are reserved
     expect(row(r, 'wise').minPrimary).toBe(0)
   })
@@ -189,11 +184,11 @@ describe('minBeforeIncome', () => {
     expect(r.minBeforeIncome.value).toEqual([1000, 1000, 700])
     expect(r.minBeforeIncome.date).toEqual([null, null, '2027-01-15'])
   })
-  it('equals the total of all rows (cards and top-ups do not change it) and the invariant holds', () => {
+  it('equals the total of all rows (internal transfers do not change it) and the invariant holds', () => {
     const r = run(
       [salary({ destinationAccountId: 'main' }), out('e', '2026-12-10', 400)],
       { accounts: [account({ id: 'main', currentBalance: 100 }), account({ id: 'ab', name: 'BBVA', currentBalance: 0 })] },
-      accounts({ incomeAccountId: 'main', operatingAccountIds: ['ab'] }),
+      accounts({ incomeAccountId: 'main' }),
       1,
     )
     expectInvariant(r)
@@ -236,7 +231,7 @@ describe('shortBeforeIncome aggregation', () => {
 })
 
 describe('reserve window: review fixes', () => {
-  it('a far one-off income into a source does not stretch its reserve (no false overdraft)', () => {
+  it('a far one-off income into the fund changes nothing: it backs the allocation keeping its own payments', () => {
     const r = run(
       [
         income({ id: 'interest', date: '2027-10-15', amount: 5, destinationAccountId: 'tr' }),
@@ -244,15 +239,15 @@ describe('reserve window: review fixes', () => {
         payment({ id: 'need', date: '2026-12-03', amount: 1000, sourceAccountId: 'ab' }),
       ],
       { accounts: [account({ id: 'ab', name: 'ABANCA', currentBalance: 0 }), account({ id: 'tr', name: 'Trade Republic', currentBalance: 2000 }), account({ id: 'wise', name: 'Wise', currentBalance: 0 })] },
-      accounts({ incomeAccountId: 'wise', operatingAccountIds: ['ab'], topUpSourcesByAccount: { ab: ['tr'] } }),
+      accounts({ incomeAccountId: 'wise', fundAccountId: 'tr' }),
       12,
     )
     expectInvariant(r)
-    expect(r.accountBalances.transfers.filter((t) => t.reason === 'autoTopUp')[0]).toMatchObject({ date: '2026-12-03', fromId: 'tr', toId: 'ab', amountPrimary: 1000 })
-    expect(r.warnings.some((w) => w.code === 'overdraft' && w.accountId === 'ab')).toBe(false)
+    expect(r.accountBalances.transfers.filter((t) => t.reason === 'allocation')[0]).toMatchObject({ date: '2026-11-29', fromId: 'tr', toId: 'ab', amountPrimary: 1000 })
+    expect(r.warnings.some((w) => w.code === 'insufficientFunds')).toBe(false)
   })
 
-  it('a small refund mid-month does not shorten the reserve before the next salary', () => {
+  it('a small refund mid-month is not an allocation day', () => {
     const r = run(
       [
         salary({ destinationAccountId: 'wise' }),
@@ -262,10 +257,14 @@ describe('reserve window: review fixes', () => {
         payment({ id: 'p27', date: '2026-12-27', amount: 300, sourceAccountId: 'wise' }),
       ],
       { accounts: [account({ id: 'wise', name: 'Wise USD', currentBalance: 3000 }), account({ id: 'tr', name: 'Trade Republic', currentBalance: 0 })] },
-      accounts({ incomeAccountId: 'wise', surplusAccountId: 'tr' }),
+      accounts({ incomeAccountId: 'wise', fundAccountId: 'tr' }),
     )
     expectInvariant(r)
-    expect(r.accountBalances.transfers.filter((t) => t.reason === 'surplus')[0]).toMatchObject({ date: '2026-11-30', amountPrimary: 2400 })
+    expect(r.accountBalances.transfers.filter((t) => t.reason === 'fund').map((t) => [t.date, t.amountPrimary])).toEqual([
+      ['2026-11-29', 2400],
+      ['2026-12-31', 3010],
+      ['2027-01-29', 3000],
+    ])
     expect(row(r, 'wise').minPrimary).toBeGreaterThanOrEqual(0)
   })
 })

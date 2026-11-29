@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.6.0
+
+Cambio incompatible: se eliminan opciones de configuración (en 0.x eso sube la minor).
+
+Esto es una herramienta de **proyección**, no un simulador de tesorería. La configuración solo guarda hechos del mundo real (dónde entra el sueldo, dónde se guarda el dinero, qué paga cada cuenta, cuándo se cortan y pagan las tarjetas) y el dinero entre cuentas propias sigue **una única política automática fija**, sin reglas que configurar.
+
+- Política única en el libro diario (mismas fases para los flujos: ingresos, pagos de tarjeta, salidas y cortes):
+  - Cuentas de gasto: los activos del libro activos y que no son tarjeta, distintos de la cuenta de ingresos y de la de fondo, con alguna salida asignada o algún pago de tarjeta que salga de ellas en el horizonte.
+  - Días de reparto: hoy y cada día de ingreso principal de la cuenta de ingresos (su mayor ingreso de cada mes). La ventana de un día de reparto D llega hasta el día anterior al siguiente día de reparto; si no hay, hasta fin del mes siguiente (sin pasar del horizonte).
+  - Reparto (`allocation`): en D, después de los flujos del día, cada cuenta de gasto recibe exactamente lo que necesita para no bajar de 0 hasta el final de la ventana (proyectando solo sus propios flujos y los pagos de tarjeta estimados que salen de ella, desde su saldo actual). Sale primero de la cuenta de ingresos y después del fondo, cada una solo por encima de su propia reserva en la ventana (sus salidas y pagos de tarjeta). Las necesidades se atienden por fecha (la más temprana primero; a igualdad, por nombre de cuenta): con dinero suficiente cada cuenta recibe justo lo suyo; si falta, un pago temprano no se queda sin cubrir por otro posterior.
+  - Fondo (`fund`): después del reparto, lo que le sobra a la cuenta de ingresos por encima de su reserva va al fondo (si hay fondo; si no, se queda donde está). Sin cuenta de ingresos no hay reparto.
+  - Cobertura (`cover`): al final de cada día, cualquier activo que no sea tarjeta (de gasto, de ingresos o el fondo) que esté por debajo de 0 toma de la cuenta de ingresos y después del fondo, cada una por encima de su reserva hasta el día anterior al siguiente día de reparto, y nunca de sí misma.
+  - Falta total: si después de la cobertura alguna cuenta sigue en negativo, falta dinero en conjunto. Nuevo aviso `insufficientFunds` (código), uno por racha de días seguidos con falta: «Not enough money overall from FECHA: CUENTA short X MONEDA (worst X EUR on FECHA)». `amount` es el peor total de la racha (negativo, moneda principal), `accountId` la cuenta que más falta el primer día y `date` el primer día. `minBeforeIncome` y `shortBeforeIncome` no cambian.
+- `accountBalances.transfers`: `reason` es `cardPayment` (uno por pago, como antes) o `allocation` | `fund` | `cover`, agregados por (motivo, origen, destino, mes) con la fecha del primero. Los literales `autoTopUp` y `surplus` siguen en el tipo como obsoletos, pero ya no se emiten.
+- Ya no se emiten `overdraft` ni `topUpNeeded` (ni `Warning.cause`): los códigos y `WarningCause` siguen en los tipos, marcados como obsoletos, para que los consumidores compilen.
+- Cuenta de fondo: nuevo `accounts.fundAccountId` (activo que no sea tarjeta, del libro y distinto de `incomeAccountId`; si no, `invalidAccountsConfig` y no hay fondo). `surplusAccountId` se sigue aceptando como alias cuando no hay `fundAccountId`.
+- Eliminadas (se aceptan al leer y se ignoran, nunca dan error): `operatingAccountIds`, `topUpSources`, `topUpSourcesByAccount`, `incomeBuffer`, `surplusDay`, `surplusMinBalance` y `prefundAccountIds`. Eran reglas de tesorería, no hechos: decidían a mano quién recarga a quién, cuándo y cuánto se deja de colchón, y la política única las sustituye. Si la configuración guardada tiene alguna, sale UN aviso nuevo `deprecatedConfig` con la lista de claves que hay que quitar. El esquema estricto las mantiene como campos opcionales obsoletos (cualquier valor, «Deprecated, ignored since 0.6.0»), así que escribir una configuración antigua no falla; la lectura tolerante las conserva tal cual para poder avisar.
+- `operatingAccountIds` deja de ser obligatorio y desaparece de la configuración por defecto (`defaultAccountsConfig()` = `{ cards: [], nonSpendingAccountIds: [], categoryAccounts: {}, billAccounts: {} }`). Nuevo `DEPRECATED_ACCOUNT_KEYS` exportado.
+- Se mantiene: cuenta de ingresos, tarjetas (con su lógica de pago y `cardDebtGrowing`), `defaultAccountId`, `nonSpendingAccountIds`, `categoryAccounts`, `billAccounts`, el `accountId` de los ítems, `holidays`, la inferencia de cuentas, `assignments`, `minBeforeIncome` y `shortBeforeIncome`, y la invariante (la suma de las filas es `balance`, `check` a 0).
+- Orden de filas: cuenta de ingresos, fondo, resto de activos por nombre, tarjetas y `unassigned`.
+- Revisión:
+  - `deprecatedConfig` solo avisa de claves con un valor real (no de listas u objetos vacíos, que eran los valores por defecto).
+  - `insufficientFunds` aclara que solo cuentan la cuenta de ingreso y el fondo («Money sitting in other accounts is not used»).
+  - Las rachas que empiezan en el mismo mes o en el siguiente se agrupan en un solo aviso.
+
 ## 0.5.0
 
 Funcionalidad nueva (ingresos en el último día hábil, reserva hasta el próximo ingreso y mínimo antes del ingreso), así que sube la minor.
