@@ -80,11 +80,18 @@ describe('bills in the projection', () => {
     expect(r.bills.total.every((v) => v === 15)).toBe(true)
   })
 
-  it('occurrences before today are never projected; the one due today is', () => {
+  it('a current-month occurrence already due and unpaid stays in the current month with overdueBill', () => {
     const r = run([bill({ id: '1', startDate: '2026-01-28' })])
-    expect(r.bills.rows[0]!.values[0]).toBe(0)
-    expect(r.bills.rows[0]!.cells[0]).toBeNull()
+    expect(r.bills.rows[0]!.values[0]).toBe(10)
+    expect(r.bills.rows[0]!.cells[0]!.dates).toEqual(['2026-11-28'])
     expect(r.bills.rows[0]!.values[1]).toBe(10)
+    expect(r.warnings.filter((w) => w.code === 'overdueBill').map((w) => w.itemId)).toEqual(['1'])
+  })
+
+  it('occurrences of previous months are never projected', () => {
+    const r = run([bill({ id: '1', startDate: '2026-01-28', paidDatesThisMonth: ['2026-11-28'] })])
+    expect(r.bills.rows[0]!.values[0]).toBe(0)
+    expect(r.warnings.some((w) => w.code === 'overdueBill')).toBe(false)
   })
 
   it('already paid this month discounts the current-month occurrence', () => {
@@ -93,21 +100,21 @@ describe('bills in the projection', () => {
     expect(r.bills.rows[0]!.values[1]).toBe(10)
   })
 
-  it('weekly bill paid twice this month still projects the remaining future one', () => {
+  it('weekly bill paid twice this month projects the unpaid ones (overdue and future)', () => {
     const r = computeProjection({
       today: '2026-11-20',
       data: data({ bills: [bill({ id: '1', startDate: '2026-11-03', repeatFreq: 'weekly', paidDatesThisMonth: ['2026-11-03', '2026-11-10'] })] }),
       config: config({ horizonMonths: 1 }),
       items: [],
     })
-    expect(r.bills.rows[0]!.cells[0]!.dates).toEqual(['2026-11-24'])
+    expect(r.bills.rows[0]!.cells[0]!.dates).toEqual(['2026-11-17', '2026-11-24'])
   })
 
   it('end_date cuts the projection and extension_date does not', () => {
     const r = run([bill({ id: '1', startDate: '2026-01-15', endDate: '2027-02-15', extensionDate: '2026-12-01' })])
     const v = r.bills.rows[0]!.values
-    expect(v.slice(0, 5)).toEqual([0, 10, 10, 10, 0])
-    expect(sumOf(v)).toBe(30)
+    expect(v.slice(0, 5)).toEqual([10, 10, 10, 10, 0])
+    expect(sumOf(v)).toBe(40)
   })
 
   it('inactive bills are ignored', () => {
@@ -149,7 +156,7 @@ describe('bills in the projection', () => {
     const b = [bill({ id: '1', startDate: '2026-01-10' })]
     const mid = run(b, items)
     const row = mid.bills.rows[0]!
-    expect(row.values.slice(0, 7)).toEqual([0, 20, 20, 35, 35, 50, 35])
+    expect(row.values.slice(0, 7)).toEqual([10, 20, 20, 35, 35, 50, 35])
     expect(row.cells[1]).toEqual({ itemIds: ['a-old'], dates: ['2026-12-10'] })
     expect(row.cells[3]).toEqual({ estimated: true, range: { min: 25, max: 45 }, itemIds: ['a-new'], dates: ['2027-02-10'] })
     expect(row.cells[5]!.estimated).toBe(true) // provisional
@@ -167,7 +174,7 @@ describe('bills in the projection', () => {
       config: config({ horizonMonths: 2 }),
       items: [{ id: 'a', kind: 'billAdjustment', status: 'fixed', billId: '1', from: '2026-12-01', amount: 40 }],
     })
-    expect(r.bills.rows[0]!.values).toEqual([0, 20, 20])
+    expect(r.bills.rows[0]!.values).toEqual([5, 20, 20])
   })
 
   it('warns unknownBill for adjustments to missing bills', () => {

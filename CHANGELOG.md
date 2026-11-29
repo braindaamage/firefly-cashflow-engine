@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.4
+
+- Suscripciones del mes en curso ya vencidas y sin pago vinculado: se cuentan en el mes en curso (antes desaparecían) con el aviso nuevo `overdueBill`. La fecha esperada de Firefly suele ir unos días antes del cargo real (TGSS esperada el 28, cobrada el 30).
+- `categoryOverride.to`: descripción explícita en el esquema; sin `to` el reemplazo vale solo para el mes de `from`.
+
 ## 0.1.3
 
 - Filas de series con nombre legible: parte común de las descripciones sin «cuota n/N» (`seriesLabel`, exportada).

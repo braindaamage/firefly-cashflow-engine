@@ -191,8 +191,8 @@ describe('debts', () => {
         label: 'Préstamo coche',
         kind: 'liability',
         startRemaining: 250,
-        remaining: [250, 150, 30, 0, 0],
-        payoffMonth: '2027-02',
+        remaining: [150, 50, 0, 0, 0],
+        payoffMonth: '2027-01',
         projectedEndDate: '2027-02-05',
       },
     ])
@@ -219,7 +219,7 @@ describe('debts', () => {
     expect(r.debts).toHaveLength(1)
     expect(r.debts[0]!.payoffMonth).toBeNull()
     expect(r.debts[0]!.projectedEndDate).toBeUndefined()
-    expect(r.debts[0]!.remaining).toEqual([10000, 9900, 9800])
+    expect(r.debts[0]!.remaining).toEqual([9900, 9800, 9700])
     expect(codes(r)).toContain('unknownBill')
     expect(r.warnings.filter((w) => w.code === 'unknownAccount')).toHaveLength(1)
   })

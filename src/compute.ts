@@ -462,9 +462,21 @@ function runCore(
       }
       if (best !== null) paidOcc.add(best)
     }
+    // Occurrences of the current month already due but not paid stay in the current month
+    // (Firefly's expected date is often a few days before the real charge) and raise overdueBill.
     const projected = around.filter(
-      (d) => d >= curStart && d <= horizonEnd && d >= today && !(monthOf(d) === curMonth && paidOcc.has(d)),
+      (d) => d >= curStart && d <= horizonEnd && !(monthOf(d) === curMonth && paidOcc.has(d)),
     )
+    for (const d of projected) {
+      if (d < today) {
+        warnings.push({
+          code: 'overdueBill',
+          month: curMonth,
+          itemId: bill.id,
+          message: `Bill ${bill.name} was expected on ${d} and has no linked payment yet: counted in the current month`,
+        })
+      }
+    }
     if (projected.length === 0) continue
     const pcMin = pcValue(bill.pcAmountMin, bill.amountMin, bill.currency)
     const pcMax = pcValue(bill.pcAmountMax, bill.amountMax, bill.currency)
