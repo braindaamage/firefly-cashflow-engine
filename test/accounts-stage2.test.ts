@@ -47,7 +47,7 @@ describe('income account reserve', () => {
     expect(row(r, 'ab').endOfMonthPrimary[1]).toBe(-750)
     const w = r.warnings.filter((x) => x.code === 'insufficientFunds')
     expect(w.map((x) => [x.accountId, x.date, x.amount])).toEqual([['ab', '2026-12-05', -750]])
-    expect(w[0]!.message).toBe('Not enough money in the income account and the fund from 2026-12-05: ABANCA short 750.00 EUR (worst 750.00 EUR on 2026-12-05). Money sitting in other accounts is not used')
+    expect(w[0]!.message).toBe('Not enough money in the income account and the fund from 2026-12-05: ABANCA short 750.00 EUR (worst total shortfall of all accounts 750.00 EUR on 2026-12-05). Money sitting in other accounts is not used')
   })
 
   it('reserves card payments made from the income account', () => {

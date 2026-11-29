@@ -294,7 +294,7 @@ describe('balance by account: allocation, cover and shortages', () => {
         accountId: 'a',
         date: '2026-12-10',
         amount: -250,
-        message: 'Not enough money in the income account and the fund from 2026-12-10: Small short 200.00 EUR (worst 250.00 EUR on 2026-12-20). Money sitting in other accounts is not used',
+        message: 'Not enough money in the income account and the fund from 2026-12-10: Small short 200.00 EUR (worst total shortfall of all accounts 250.00 EUR on 2026-12-20). Money sitting in other accounts is not used',
       },
     ])
     expect(r.warnings.some((x) => x.code === 'overdraft' || x.code === 'topUpNeeded')).toBe(false)

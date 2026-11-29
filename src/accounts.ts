@@ -651,7 +651,7 @@ export function computeAccountBalances(input: AccountBalancesInput): AccountBala
       accountId: r.first[0]!.acc.id,
       date: r.date,
       amount: round2(-r.worst),
-      message: `Not enough money in the income account and the fund from ${r.date}: ${who} (worst ${fmt(r.worst)} ${primary} on ${r.worstDate}${r.runs > 1 ? `; ${r.runs} short periods until ${r.lastMonth}` : ''}). Money sitting in other accounts is not used`,
+      message: `Not enough money in the income account and the fund from ${r.date}: ${who} (worst total shortfall of all accounts ${fmt(r.worst)} ${primary} on ${r.worstDate}${r.runs > 1 ? `; ${r.runs} short periods until ${r.lastMonth}` : ''}). Money sitting in other accounts is not used`,
     })
   }
 

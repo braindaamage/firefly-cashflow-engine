@@ -125,7 +125,7 @@ describe('0.6.0 single policy: total shortages', () => {
         accountId: 'ab',
         date: '2027-02-10',
         amount: -12546.88,
-        message: 'Not enough money in the income account and the fund from 2027-02-10: ABANCA short 12546.88 EUR (worst 12546.88 EUR on 2027-02-10). Money sitting in other accounts is not used',
+        message: 'Not enough money in the income account and the fund from 2027-02-10: ABANCA short 12546.88 EUR (worst total shortfall of all accounts 12546.88 EUR on 2027-02-10). Money sitting in other accounts is not used',
       },
     ])
     expect(r.minBeforeIncome.value[3]).toBe(-12546.88)
@@ -151,8 +151,8 @@ describe('0.6.0 single policy: total shortages', () => {
     // Dec 10–30 short 500 (the Dec 31 salary covers it and the other 500 stay in Wise, no fund);
     // Feb 10–25 short 100 (the Jan 29 allocation could only give the 1500 Wise had).
     expect(short(r).map((w) => [w.date, w.amount, w.message])).toEqual([
-      ['2026-12-10', -500, 'Not enough money in the income account and the fund from 2026-12-10: ABANCA short 500.00 EUR (worst 500.00 EUR on 2026-12-10). Money sitting in other accounts is not used'],
-      ['2027-02-10', -100, 'Not enough money in the income account and the fund from 2027-02-10: ABANCA short 100.00 EUR (worst 100.00 EUR on 2027-02-10). Money sitting in other accounts is not used'],
+      ['2026-12-10', -500, 'Not enough money in the income account and the fund from 2026-12-10: ABANCA short 500.00 EUR (worst total shortfall of all accounts 500.00 EUR on 2026-12-10). Money sitting in other accounts is not used'],
+      ['2027-02-10', -100, 'Not enough money in the income account and the fund from 2027-02-10: ABANCA short 100.00 EUR (worst total shortfall of all accounts 100.00 EUR on 2027-02-10). Money sitting in other accounts is not used'],
     ])
     expect(moves(r).filter((m) => m[1] === 'allocation')).toEqual([
       ['2026-11-30', 'allocation', 'wise', 'ab', 1000],

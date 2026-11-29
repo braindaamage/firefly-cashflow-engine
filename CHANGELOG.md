@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.1
+
+- Arreglo de texto: en `insufficientFunds`, la cifra «worst» es el faltante total de todas las cuentas. Ahora lo dice («worst total shortfall of all accounts»), para no confundirla con el faltante de la cuenta nombrada, que va en su moneda.
+
 ## 0.7.0
 
 Funcionalidad nueva (partes fijas de una categoría pagadas desde otras cuentas), así que sube la minor.
