@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.14.1
+
+- Arreglo: la estimación del pago de una tarjeta (para el reparto y las reservas) usa la deuda proyectada al corte: la deuda de hoy más los cargos asignados a la tarjeta hasta el corte. Antes solo usaba la deuda del día, así que un cargo entre el día del sueldo y el corte (p. ej. un seguro el día 2 con corte el 5) faltaba en el reparto y aparecía una cobertura el día del pago.
+- Arreglo: las cuentas con `fundedVia` hacia la cuenta de ingreso se reparten antes de que el residuo pase al fondo. Antes iban en el último grupo y encontraban la cuenta de ingreso ya vacía. Solo las cuentas fondeadas desde el fondo esperan al residuo.
+
 ## 0.14.0
 
 Funcionalidad nueva (cuentas financiadas desde el fondo), así que sube la minor.

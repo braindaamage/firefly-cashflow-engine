@@ -420,24 +420,39 @@ export function computeAccountBalances(input) {
             if (pay < today || pay > horizonEnd)
                 continue;
             const list = reservedCardDates.get(pay) ?? [];
-            list.push({ card, month: monthOf(pay) });
+            list.push({ card, month: monthOf(pay), cut });
             reservedCardDates.set(pay, list);
         }
     }
-    /** Estimated card payments taken from `acc` on day `d`: the month's override, the fixed amount (capped by the debt) or the statement. */
-    const cardOutOn = (acc, d) => {
+    /**
+     * Card debt projected at its cut, seen from `from` (end of that day): today's debt plus the charges (minus refunds)
+     * assigned to the card after `from` up to the cut. Before 0.14.1 only today's debt was used, so charges between the
+     * salary day and the cut were missing from the allocation and needed a cover later.
+     */
+    const debtAtCut = (card, from, cut) => {
+        let debt = -card.acc.bal;
+        for (let d = addDays(from, 1); d <= cut; d = addDays(d, 1)) {
+            for (const e of byDay.get(d) ?? [])
+                if (e.acc === card.acc.id)
+                    debt -= e.delta;
+        }
+        return Math.max(0, debt);
+    };
+    /** Estimated card payments taken from `acc` on day `d`, seen from `from`: the month's override, the fixed amount (capped by the debt) or the statement. */
+    const cardOutOn = (acc, d, from) => {
         let r = 0;
-        for (const { card, month } of reservedCardDates.get(d) ?? []) {
+        for (const { card, month, cut } of reservedCardDates.get(d) ?? []) {
             if (card.from !== acc.id)
                 continue;
             const override = card.cfg.paymentOverrides?.find((o) => o.month === month);
+            const debt = cut > from ? debtAtCut(card, from, cut) : Math.max(0, -card.acc.bal);
             if (override)
                 r += override.amount * card.acc.factor;
             // A fixed payment never exceeds the card's debt (same cap as the payment itself).
             else if (card.cfg.rule === 'fixed')
-                r += Math.min((card.cfg.fixedAmount ?? 0) * card.acc.factor, Math.max(0, -card.acc.bal));
+                r += Math.min((card.cfg.fixedAmount ?? 0) * card.acc.factor, debt);
             else
-                r += cardPayments.get(d)?.find((p) => p.card === card)?.due ?? statementDue(card, Math.max(0, -card.acc.bal), month);
+                r += cardPayments.get(d)?.find((p) => p.card === card)?.due ?? statementDue(card, debt, month);
         }
         return r;
     };
@@ -448,7 +463,7 @@ export function computeAccountBalances(input) {
             for (const e of byDay.get(d) ?? [])
                 if (e.phase === 'out' && e.acc === acc.id && e.delta < 0)
                     r -= e.delta;
-            r += cardOutOn(acc, d);
+            r += cardOutOn(acc, d, date);
         }
         return r;
     };
@@ -465,7 +480,7 @@ export function computeAccountBalances(input) {
             for (const e of byDay.get(d) ?? [])
                 if (e.acc === acc.id)
                     bal += e.delta;
-            bal -= cardOutOn(acc, d);
+            bal -= cardOutOn(acc, d, date);
             if (bal < low)
                 low = bal;
             curve.push(-low);
@@ -643,8 +658,9 @@ export function computeAccountBalances(input) {
         //    Needs are served in date order (earliest first, then by account name), so when money is short an early
         //    payment is not starved by a later one; with enough money each account gets exactly its need.
         if (incomeAcc && allocationSet.has(date)) {
-            // Needs are served by date within each group: first the accounts without fundedVia (income account, then fund),
-            // then, after the income residual has gone to the fund, the fundedVia accounts (only from their source).
+            // Needs are served by date within each group: first the accounts funded from the income account (those without
+            // fundedVia take the income account, then the fund; those with fundedVia → income only the income account), then,
+            // after the income residual has gone to the fund, the accounts funded from the fund (only from it).
             const serve = (group) => {
                 const curves = group.map((acc) => ({ acc, curve: needCurve(acc, date, end), given: 0 }));
                 const days = curves[0]?.curve.length ?? 0;
@@ -657,13 +673,16 @@ export function computeAccountBalances(input) {
                     }
                 }
             };
-            serve(spending.filter((a) => !fundedViaIds.has(a.id)));
+            // Accounts funded from the income account (fundedVia → income, or no fundedVia) are served BEFORE the residual
+            // leaves for the fund; only accounts funded from the fund wait for it.
+            const viaFund = (a) => fundedViaIds.has(a.id) && fundedViaIds.get(a.id) !== incomeAcc.id;
+            serve(spending.filter((a) => !viaFund(a)));
             if (fundAcc) {
                 const residual = availableFrom(incomeAcc, date, end);
                 if (residual > EPS)
                     transfer(date, incomeAcc, fundAcc, residual, 'fund');
             }
-            serve(spending.filter((a) => fundedViaIds.has(a.id)));
+            serve(spending.filter((a) => viaFund(a)));
         }
         // 6. cover: any non-card asset account below 0 takes from the income account, then the fund.
         for (const acc of coverOrder)
