@@ -48,3 +48,22 @@ describe('0.14.1 card payment estimate includes charges until the cut; fundedVia
     expect(r.warnings.some((w) => w.code === 'insufficientFunds')).toBe(false)
   })
 })
+
+describe('0.14.2 allocation and fund transfers are listed per day', () => {
+  it("today's small residual and the salary-day move are separate rows with their own dates", () => {
+    const items: Item[] = [income({ id: 'salary', date: '2026-11-30', amount: 7000, destinationAccountId: 'wise', repeat: { every: 'month', day: 'lastBusinessDay' } })]
+    const accounts: AccountsConfig = { incomeAccountId: 'wise', fundAccountId: 'tr', cards: [], nonSpendingAccountIds: [], categoryAccounts: {}, billAccounts: {} }
+    const r = computeProjection({
+      today: TODAY,
+      data: data({ accounts: [account({ id: 'wise', name: 'Wise', currentBalance: 0.79 }), account({ id: 'tr', name: 'TR', currentBalance: 100 })] }),
+      config: config({ horizonMonths: 1, accounts }),
+      items,
+    })
+    const fund = r.accountBalances.transfers.filter((t) => t.reason === 'fund').map((t) => [t.date, t.amountPrimary])
+    expect(fund).toEqual([
+      ['2026-11-29', 0.79],
+      ['2026-11-30', 7000],
+      ['2026-12-31', 7000],
+    ])
+  })
+})

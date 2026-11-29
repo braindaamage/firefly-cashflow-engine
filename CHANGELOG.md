@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.14.2
+
+- Arreglo: las transferencias de reparto y «al fondo» se listan por día y no agrupadas por mes. Antes, un movimiento pequeño de hoy y el del día del sueldo salían como una sola fila con la fecha de hoy, lo que parecía un traspaso antes de que llegara el sueldo. Las coberturas siguen agrupadas por mes.
+
 ## 0.14.1
 
 - Arreglo: la estimación del pago de una tarjeta (para el reparto y las reservas) usa la deuda proyectada al corte: la deuda de hoy más los cargos asignados a la tarjeta hasta el corte. Antes solo usaba la deuda del día, así que un cargo entre el día del sueldo y el corte (p. ej. un seguro el día 2 con corte el 5) faltaba en el reparto y aparecía una cobertura el día del pago.

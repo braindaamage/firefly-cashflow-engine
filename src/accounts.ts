@@ -452,7 +452,7 @@ export function computeAccountBalances(input: AccountBalancesInput): AccountBala
   }
 
   // ── Daily ledger ──
-  // Card payments are listed one by one; allocation, fund and cover transfers are aggregated per (reason, from, to, month).
+  // Card payments are listed one by one; allocation and fund transfers per (reason, from, to, day); cover per (reason, from, to, month).
   const transfers: (ProjectedTransfer & { raw: number })[] = []
   const aggregated = new Map<string, ProjectedTransfer & { raw: number }>()
   const transfer = (date: string, from: LedgerAccount, to: LedgerAccount, amount: number, reason: ProjectedTransfer['reason']): void => {
@@ -462,7 +462,9 @@ export function computeAccountBalances(input: AccountBalancesInput): AccountBala
       transfers.push({ date, fromId: from.id, toId: to.id, amountPrimary: 0, reason, raw: amount })
       return
     }
-    const key = `${reason}|${from.id}|${to.id}|${monthOf(date)}`
+    // Allocation and fund transfers happen on a few known days: listed per day, so a small move today and the salary-day
+    // move are not merged under today's date. Only cover (end-of-day safety net) is aggregated per month.
+    const key = reason === 'cover' ? `${reason}|${from.id}|${to.id}|${monthOf(date)}` : `${reason}|${from.id}|${to.id}|${date}`
     const prev = aggregated.get(key)
     if (prev) {
       prev.raw += amount
