@@ -12,6 +12,7 @@ import {
   parseDate,
 } from './dates.js'
 import { computeAccountBalances } from './accounts.js'
+import { activeAnnotations } from './reminders.js'
 import type { FlowEvent } from './accounts.js'
 import {
   DEBT_ACCOUNT_TYPES,
@@ -25,6 +26,7 @@ import type {
   AccountBalances,
   AccountInput,
   AccountNeed,
+  AnnotationScope,
   BillAdjustmentItem,
   BillInput,
   CashflowConfig,
@@ -62,6 +64,8 @@ export interface ComputeInput {
   scenarioItems?: Item[]
   horizonMonths?: number
   rangeMode?: RangeMode
+  /** Notes and reminders of the scope chain, most general first (see `resolveAnnotationsChain`). */
+  annotations?: AnnotationScope[]
 }
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -1469,7 +1473,12 @@ export function computeProjection(input: ComputeInput): ProjectionResult {
     }
   }
 
-  const result: Omit<ProjectionResult, 'milestones'> = {
+  const fx: Record<string, number> = Object.fromEntries(Object.entries(data.ratesUsed).map(([c, r]) => [c, r.factor]))
+  Object.assign(fx, config.fxOverrides ?? {})
+  const ann = activeAnnotations(input.annotations ?? [], items, today, (c) => (c === data.currency.code ? 1 : (fx[c] ?? null)))
+  warnings.push(...ann.warnings)
+
+  const result: Omit<ProjectionResult, 'milestones' | 'notes' | 'reminders'> = {
     months: core.months,
     currency: { ...data.currency },
     income: core.income.section,
@@ -1500,7 +1509,7 @@ export function computeProjection(input: ComputeInput): ProjectionResult {
       scenario,
     },
   }
-  return { ...result, milestones: computeMilestones(result) }
+  return { ...result, milestones: computeMilestones(result), notes: ann.notes, reminders: ann.reminders }
 }
 
 /**

@@ -4,6 +4,7 @@ export { computeAccountBalances, UNASSIGNED_ACCOUNT } from './accounts.js'
 export type { FlowEvent, AccountBalancesInput, AccountBalancesOutput } from './accounts.js'
 export { computeProjection, computeMilestones, scheduleEntryFor, seriesLabel, mergeScenario, billOccurrences, incomeOccurrences, pickRange, median, round2 } from './compute.js'
 export type { ComputeInput } from './compute.js'
+export { activeAnnotations } from './reminders.js'
 export {
   createFireflyClient,
   loadProjectionData,
@@ -48,3 +49,12 @@ export type {
   ScenarioComparisonRow,
   CreateScenarioInput,
 } from './scenarios.js'
+export {
+  ANNOTATIONS_PREFERENCE_PREFIX,
+  annotationsPreference,
+  applyAnnotationsOperation,
+  readAnnotations,
+  writeAnnotations,
+  resolveAnnotationsChain,
+} from './annotations.js'
+export type { AnnotationsDoc, AnnotationsOperation } from './annotations.js'

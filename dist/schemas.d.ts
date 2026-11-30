@@ -3860,7 +3860,9 @@ export type WarningCode = 'overdue' | 'overdueIncome' | 'possiblyPaid' | 'negati
 /** At a statement cut, the pending principal of the card's installment plans is greater than the card debt (one per card): the payment is capped at the debt. */
  | 'installmentsExceedDebt'
 /** A repeating income occurrence is overdue and not received (no linked deposit) but still within `incomeGraceDays`: it keeps counting as pending today. */
- | 'expectedIncomeNotReceived';
+ | 'expectedIncomeNotReceived'
+/** A reminder points (`itemId`) to an item that is not among the resolved items or is not a payment: it is not shown. */
+ | 'reminderItemMissing';
 /** @deprecated Cause of the old `overdraft` warnings; not emitted since 0.6.0. */
 export type WarningCause = 'insufficientFunds' | 'notOperating' | 'noIncomeAccount';
 export interface Warning {
@@ -4136,6 +4138,10 @@ export interface ProjectionResult {
     /** Per month (aligned with `months`): lowest cash (non-card accounts) before the month's main income. */
     cashBeforeIncome: CashBeforeIncome;
     milestones: Milestones;
+    /** Non-empty notes of the annotation scopes (most general first). Empty without `annotations`. */
+    notes: ScopeNote[];
+    /** Reminders visible today, by `dueDate` and then scope order. Empty without `annotations`. */
+    reminders: ActiveReminder[];
     warnings: Warning[];
     meta: {
         today: string;
@@ -4150,4 +4156,88 @@ export interface ProjectionResult {
         ratesUsed: Record<string, RateUsed>;
         scenario: boolean;
     };
+}
+export declare const MAX_NOTE_LENGTH = 4000;
+export declare const DEFAULT_REMINDER_LEAD_DAYS = 7;
+/** A reminder of a scope (Base or a scenario). Exactly one of `date`, `itemId` or `seriesId`. */
+export declare const ReminderSchema: z.ZodEffects<z.ZodObject<{
+    id: z.ZodString;
+    text: z.ZodString;
+    /** Days before the due date from which the reminder is shown. */
+    leadDays: z.ZodDefault<z.ZodNumber>;
+    /** `YYYY-MM-DD` (due that day) or `YYYY-MM` (due the last day of the month, shown from the first day − leadDays). */
+    date: z.ZodOptional<z.ZodEffects<z.ZodString, string, string>>;
+    /** Payment item: due on its `date`, shown until it is paid. */
+    itemId: z.ZodOptional<z.ZodString>;
+    /** Payment series: one reminder per unpaid occurrence. */
+    seriesId: z.ZodOptional<z.ZodString>;
+    dismissed: z.ZodOptional<z.ZodBoolean>;
+    /** Series reminders: occurrences (item ids) dismissed one by one. */
+    dismissedItemIds: z.ZodOptional<z.ZodArray<z.ZodString, "many">>;
+}, "strip", z.ZodTypeAny, {
+    id: string;
+    text: string;
+    leadDays: number;
+    date?: string | undefined;
+    itemId?: string | undefined;
+    seriesId?: string | undefined;
+    dismissed?: boolean | undefined;
+    dismissedItemIds?: string[] | undefined;
+}, {
+    id: string;
+    text: string;
+    date?: string | undefined;
+    leadDays?: number | undefined;
+    itemId?: string | undefined;
+    seriesId?: string | undefined;
+    dismissed?: boolean | undefined;
+    dismissedItemIds?: string[] | undefined;
+}>, {
+    id: string;
+    text: string;
+    leadDays: number;
+    date?: string | undefined;
+    itemId?: string | undefined;
+    seriesId?: string | undefined;
+    dismissed?: boolean | undefined;
+    dismissedItemIds?: string[] | undefined;
+}, {
+    id: string;
+    text: string;
+    date?: string | undefined;
+    leadDays?: number | undefined;
+    itemId?: string | undefined;
+    seriesId?: string | undefined;
+    dismissed?: boolean | undefined;
+    dismissedItemIds?: string[] | undefined;
+}>;
+export type Reminder = z.infer<typeof ReminderSchema>;
+/** Notes and reminders of one scope, as passed to `computeProjection` (see `resolveAnnotationsChain`). */
+export interface AnnotationScope {
+    /** `'base'` or a scenario id. */
+    scopeId: string;
+    /** `'Base'` or the scenario name. */
+    scopeName: string;
+    note: string;
+    reminders: Reminder[];
+}
+export interface ScopeNote {
+    scopeId: string;
+    scopeName: string;
+    text: string;
+}
+export interface ActiveReminder {
+    scopeId: string;
+    scopeName: string;
+    reminderId: string;
+    text: string;
+    dueDate: string;
+    /** `dueDate − today` in days; negative when overdue. */
+    daysLeft: number;
+    /** Only item and series reminders can be overdue (date reminders close after their date). */
+    overdue: boolean;
+    itemId?: string;
+    itemDescription?: string;
+    /** Item amount in the primary currency (absent when there is no rate). */
+    amount?: number;
 }

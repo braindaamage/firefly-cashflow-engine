@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.18.0
+
+Funcionalidad nueva (notas y recordatorios por escenario), así que sube la minor.
+
+- Nueva preference por ámbito `costExplorer.annotations.<'base' | id de escenario>` (aparte de los items, no toca su rev): `{version: 1, rev, updatedAt, note, reminders}`. Si no existe: rev 0, nota vacía y sin recordatorios. La nota admite hasta 4000 caracteres (vacía se lee como `''`, aunque Firefly la guarde como null).
+- `ReminderSchema` (tipo `Reminder`): `id`, `text` (1–500), `leadDays` (entero 0–90, por defecto 7) y exactamente uno de `date` (`YYYY-MM-DD` o `YYYY-MM`), `itemId` o `seriesId`; además `dismissed?` y `dismissedItemIds?` (ocurrencias de una serie descartadas).
+- `applyAnnotationsOperation(doc, op, {now})`, pura: `setNote`, `upsertReminder`, `dismissReminder` (con `itemId` descarta esa ocurrencia; solo en recordatorios de serie) y `deleteReminder`. Errores `InvalidOperationError` / `ItemNotFoundError`.
+- `readAnnotations` (lectura tolerante: los recordatorios inválidos o repetidos se descartan uno a uno), `writeAnnotations` (rev optimista con `RevConflictError`; el ámbito debe ser `'base'` o un escenario existente) y `resolveAnnotationsChain(client, scenarioId)`: los ámbitos de la cadena de padres, de lo general a lo propio (Base primero si la raíz es Base, el escenario pedido al final), cada uno con `scopeId` y `scopeName` (`'Base'` o el nombre del escenario). Base ve solo lo de Base.
+- `deleteScenario` también vacía las annotations del escenario (las preferences no se pueden borrar).
+- `computeProjection` acepta `annotations?: AnnotationScope[]` y el resultado lleva siempre `notes` (las no vacías, en orden de ámbito) y `reminders` (`ActiveReminder[]`, por `dueDate` y luego por orden de ámbito). También se exporta la función pura `activeAnnotations`.
+  - `date` `YYYY-MM-DD`: visible desde la fecha − `leadDays` hasta la fecha; luego se cierra.
+  - `date` `YYYY-MM`: vence el último día del mes, visible desde el día 1 − `leadDays`.
+  - `itemId`: vence en la fecha del pago (si el pago se mueve, el aviso también), visible desde la fecha − `leadDays` hasta que se pague; pasada la fecha sale con `overdue: true`. Si el item no existe o no es un pago, no se muestra y sale el aviso nuevo `reminderItemMissing`.
+  - `seriesId`: uno por cada pago de la serie no pagado y no descartado, con la misma regla.
+  - `amount`: importe del pago en moneda principal (se omite si no hay tipo de cambio).
+
 ## 0.17.0
 
 Funcionalidad nueva (ocurrencias recibidas y gracia de los ingresos que se repiten), así que sube la minor.

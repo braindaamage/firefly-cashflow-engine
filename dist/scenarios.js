@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { round2 } from './compute.js';
+import { clearAnnotations } from './annotations.js';
 import { applyItemsOperation, InvalidOperationError } from './items-ops.js';
 import { DocumentTooLargeError, getPreference, InvalidDocumentError, putPreference, readItems, RevConflictError, serializedSize, } from './load.js';
 import { ItemIdSchema, ItemSchema, MAX_ITEMS_BYTES } from './schemas.js';
@@ -190,9 +191,10 @@ export async function deleteScenario(client, id, options = {}) {
         }
         await writeIndex(client, { ...index, scenarios: index.scenarios.filter((s) => s.id !== id) }, options.now);
     });
-    // Preferences cannot be deleted: leave an empty diff behind.
+    // Preferences cannot be deleted: leave an empty diff and empty annotations behind.
     const old = await readScenarioDoc(client, id);
     await writeScenarioDoc(client, id, { upserts: [], removedIds: [] }, old.rev, options.now);
+    await clearAnnotations(client, id, options.now);
 }
 const PAID_FIELDS = ['status', 'paidJournals', 'paidAmount'];
 const isSettled = (i) => i !== undefined && 'status' in i && (i.status === 'paid' || i.status === 'partial');
@@ -230,6 +232,24 @@ function applyDiff(origin, doc) {
             items.push(a.item);
     return { items: items.filter((i) => !removed.has(i.id)), applied };
 }
+/**
+ * Entries from the requested scenario to its root (validates that each exists and that there is no cycle).
+ * `rootIsBase` = the root is based on Base (false for an empty origin). Not for `'base'`.
+ */
+export function scenarioChain(index, id) {
+    const chain = [];
+    const seen = new Set();
+    let cur = id;
+    while (cur !== null && cur !== 'base') {
+        if (seen.has(cur))
+            throw new InvalidOperationError(`Scenario cycle detected: ${[...seen, cur].join(' -> ')}`);
+        seen.add(cur);
+        const e = findEntry(index, cur);
+        chain.push(e);
+        cur = e.basedOn;
+    }
+    return { chain, rootIsBase: cur === 'base' };
+}
 async function resolveWith(client, index, id) {
     if (id === 'base') {
         const doc = await readItems(client);
@@ -245,21 +265,11 @@ async function resolveWith(client, index, id) {
             applied: [],
         };
     }
-    const chain = [];
-    const seen = new Set();
-    let cur = id;
-    while (cur !== null && cur !== 'base') {
-        if (seen.has(cur))
-            throw new InvalidOperationError(`Scenario cycle detected: ${[...seen, cur].join(' -> ')}`);
-        seen.add(cur);
-        const e = findEntry(index, cur);
-        chain.push(e);
-        cur = e.basedOn;
-    }
+    const { chain, rootIsBase } = scenarioChain(index, id);
     let items = [];
     let rev = 0;
     let updatedAt = '';
-    if (cur === 'base') {
+    if (rootIsBase) {
         const b = await readItems(client);
         items = b.items;
         rev = b.rev;
@@ -283,7 +293,7 @@ async function resolveWith(client, index, id) {
         rev,
         docRev: doc.rev,
         updatedAt,
-        origin: [...chain.map((e) => e.id), ...(cur === 'base' ? ['base'] : [])],
+        origin: [...chain.map((e) => e.id), ...(rootIsBase ? ['base'] : [])],
         originItems,
         doc,
         entry: chain[0],

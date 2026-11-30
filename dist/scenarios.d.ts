@@ -75,6 +75,14 @@ export interface ResolvedScenarioItems {
     /** Ids from the requested one to its root; ends with `'base'` when the root is the base (an empty origin ends at a scenario). */
     origin: string[];
 }
+/**
+ * Entries from the requested scenario to its root (validates that each exists and that there is no cycle).
+ * `rootIsBase` = the root is based on Base (false for an empty origin). Not for `'base'`.
+ */
+export declare function scenarioChain(index: ScenarioIndex, id: string): {
+    chain: ScenarioEntry[];
+    rootIsBase: boolean;
+};
 /** Items of a scenario (or of `'base'`) with its origin chain applied. */
 export declare function resolveScenarioItems(client: FireflyClient, id: string): Promise<ResolvedScenarioItems>;
 /**

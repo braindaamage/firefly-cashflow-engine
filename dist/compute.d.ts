@@ -1,4 +1,4 @@
-import type { BillInput, CashflowConfig, IncomeItem, Item, ProjectionData, ProjectionResult, Milestones, Range, RangeMode, ScheduleEntryLike } from './schemas.js';
+import type { AnnotationScope, BillInput, CashflowConfig, IncomeItem, Item, ProjectionData, ProjectionResult, Milestones, Range, RangeMode, ScheduleEntryLike } from './schemas.js';
 export interface ComputeInput {
     /** `YYYY-MM-DD`. */
     today: string;
@@ -8,6 +8,8 @@ export interface ComputeInput {
     scenarioItems?: Item[];
     horizonMonths?: number;
     rangeMode?: RangeMode;
+    /** Notes and reminders of the scope chain, most general first (see `resolveAnnotationsChain`). */
+    annotations?: AnnotationScope[];
 }
 /** Rounds to 2 decimals (half away from zero), normalising −0 to 0. */
 export declare function round2(x: number): number;

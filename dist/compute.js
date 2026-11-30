@@ -1,5 +1,6 @@
 import { addDays, addMonthsClamped, addMonthsToMonth, dayDiff, firstDayOfMonth, isValidDate, lastBusinessDay, lastDayOfMonth, monthDiff, monthOf, parseDate, } from './dates.js';
 import { computeAccountBalances } from './accounts.js';
+import { activeAnnotations } from './reminders.js';
 import { DEBT_ACCOUNT_TYPES, DEFAULT_CONFIG, PAYOFF_EPSILON, POSSIBLY_PAID_DAYS, POSSIBLY_PAID_TOLERANCE, UNCATEGORIZED, } from './schemas.js';
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 /** Rounds to 2 decimals (half away from zero), normalising −0 to 0. */
@@ -1426,6 +1427,10 @@ export function computeProjection(input) {
             });
         }
     }
+    const fx = Object.fromEntries(Object.entries(data.ratesUsed).map(([c, r]) => [c, r.factor]));
+    Object.assign(fx, config.fxOverrides ?? {});
+    const ann = activeAnnotations(input.annotations ?? [], items, today, (c) => (c === data.currency.code ? 1 : (fx[c] ?? null)));
+    warnings.push(...ann.warnings);
     const result = {
         months: core.months,
         currency: { ...data.currency },
@@ -1457,7 +1462,7 @@ export function computeProjection(input) {
             scenario,
         },
     };
-    return { ...result, milestones: computeMilestones(result) };
+    return { ...result, milestones: computeMilestones(result), notes: ann.notes, reminders: ann.reminders };
 }
 /**
  * Readable label for a series whose items have different descriptions

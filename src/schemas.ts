@@ -789,6 +789,8 @@ export type WarningCode =
   | 'installmentsExceedDebt'
   /** A repeating income occurrence is overdue and not received (no linked deposit) but still within `incomeGraceDays`: it keeps counting as pending today. */
   | 'expectedIncomeNotReceived'
+  /** A reminder points (`itemId`) to an item that is not among the resolved items or is not a payment: it is not shown. */
+  | 'reminderItemMissing'
 
 /** @deprecated Cause of the old `overdraft` warnings; not emitted since 0.6.0. */
 export type WarningCause = 'insufficientFunds' | 'notOperating' | 'noIncomeAccount'
@@ -1069,6 +1071,10 @@ export interface ProjectionResult {
   /** Per month (aligned with `months`): lowest cash (non-card accounts) before the month's main income. */
   cashBeforeIncome: CashBeforeIncome
   milestones: Milestones
+  /** Non-empty notes of the annotation scopes (most general first). Empty without `annotations`. */
+  notes: ScopeNote[]
+  /** Reminders visible today, by `dueDate` and then scope order. Empty without `annotations`. */
+  reminders: ActiveReminder[]
   warnings: Warning[]
   meta: {
     today: string
@@ -1080,4 +1086,66 @@ export interface ProjectionResult {
     ratesUsed: Record<string, RateUsed>
     scenario: boolean
   }
+}
+
+// ─── Annotations (notes and reminders) ────────────────────────────────────────
+
+export const MAX_NOTE_LENGTH = 4000
+export const DEFAULT_REMINDER_LEAD_DAYS = 7
+
+/** A reminder of a scope (Base or a scenario). Exactly one of `date`, `itemId` or `seriesId`. */
+export const ReminderSchema = z
+  .object({
+    id: ItemIdSchema,
+    text: z.string().min(1).max(500),
+    /** Days before the due date from which the reminder is shown. */
+    leadDays: z.number().int().min(0).max(90).default(DEFAULT_REMINDER_LEAD_DAYS),
+    /** `YYYY-MM-DD` (due that day) or `YYYY-MM` (due the last day of the month, shown from the first day − leadDays). */
+    date: z
+      .string()
+      .refine((v) => isValidDate(v) || isValidMonth(v), { message: 'Invalid date (expected YYYY-MM-DD or YYYY-MM)' })
+      .optional(),
+    /** Payment item: due on its `date`, shown until it is paid. */
+    itemId: z.string().min(1).optional(),
+    /** Payment series: one reminder per unpaid occurrence. */
+    seriesId: z.string().min(1).optional(),
+    dismissed: z.boolean().optional(),
+    /** Series reminders: occurrences (item ids) dismissed one by one. */
+    dismissedItemIds: z.array(z.string()).optional(),
+  })
+  .refine((r) => [r.date, r.itemId, r.seriesId].filter((v) => v !== undefined).length === 1, {
+    message: 'Exactly one of date, itemId or seriesId is required',
+  })
+export type Reminder = z.infer<typeof ReminderSchema>
+
+/** Notes and reminders of one scope, as passed to `computeProjection` (see `resolveAnnotationsChain`). */
+export interface AnnotationScope {
+  /** `'base'` or a scenario id. */
+  scopeId: string
+  /** `'Base'` or the scenario name. */
+  scopeName: string
+  note: string
+  reminders: Reminder[]
+}
+
+export interface ScopeNote {
+  scopeId: string
+  scopeName: string
+  text: string
+}
+
+export interface ActiveReminder {
+  scopeId: string
+  scopeName: string
+  reminderId: string
+  text: string
+  dueDate: string
+  /** `dueDate − today` in days; negative when overdue. */
+  daysLeft: number
+  /** Only item and series reminders can be overdue (date reminders close after their date). */
+  overdue: boolean
+  itemId?: string
+  itemDescription?: string
+  /** Item amount in the primary currency (absent when there is no rate). */
+  amount?: number
 }

@@ -599,3 +599,29 @@ export function parseConfig(raw) {
         return defaultConfig();
     return CashflowConfigReadSchema.parse(raw);
 }
+// ─── Annotations (notes and reminders) ────────────────────────────────────────
+export const MAX_NOTE_LENGTH = 4000;
+export const DEFAULT_REMINDER_LEAD_DAYS = 7;
+/** A reminder of a scope (Base or a scenario). Exactly one of `date`, `itemId` or `seriesId`. */
+export const ReminderSchema = z
+    .object({
+    id: ItemIdSchema,
+    text: z.string().min(1).max(500),
+    /** Days before the due date from which the reminder is shown. */
+    leadDays: z.number().int().min(0).max(90).default(DEFAULT_REMINDER_LEAD_DAYS),
+    /** `YYYY-MM-DD` (due that day) or `YYYY-MM` (due the last day of the month, shown from the first day − leadDays). */
+    date: z
+        .string()
+        .refine((v) => isValidDate(v) || isValidMonth(v), { message: 'Invalid date (expected YYYY-MM-DD or YYYY-MM)' })
+        .optional(),
+    /** Payment item: due on its `date`, shown until it is paid. */
+    itemId: z.string().min(1).optional(),
+    /** Payment series: one reminder per unpaid occurrence. */
+    seriesId: z.string().min(1).optional(),
+    dismissed: z.boolean().optional(),
+    /** Series reminders: occurrences (item ids) dismissed one by one. */
+    dismissedItemIds: z.array(z.string()).optional(),
+})
+    .refine((r) => [r.date, r.itemId, r.seriesId].filter((v) => v !== undefined).length === 1, {
+    message: 'Exactly one of date, itemId or seriesId is required',
+});
