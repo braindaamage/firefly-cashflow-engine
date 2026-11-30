@@ -34,6 +34,7 @@ export const DEFAULT_CONFIG = {
   debtLinks: [] as { liabilityId: string; billId: string }[],
   fxOverrides: {} as Record<string, number>,
   rangeMode: 'mid' as 'min' | 'mid' | 'max',
+  incomeGraceDays: 5,
   accounts: {
     cards: [] as CardConfig[],
     nonSpendingAccountIds: [] as string[],
@@ -563,6 +564,15 @@ export const CashflowConfigSchema = z.object({
   debtLinks: z.array(DebtLinkSchema),
   fxOverrides: z.record(CurrencyCodeSchema, positive),
   rangeMode: RangeModeSchema,
+  incomeGraceDays: z
+    .number()
+    .int()
+    .min(0)
+    .max(31)
+    .default(5)
+    .describe(
+      'Calendar days an overdue, not received occurrence of a repeating income still counts as pending (0 = no grace)',
+    ),
   accounts: AccountsConfigSchema.default(() => defaultAccountsConfig()),
 })
 export type CashflowConfig = z.infer<typeof CashflowConfigSchema>
@@ -638,6 +648,7 @@ export const CashflowConfigReadSchema = z
     debtLinks: CashflowConfigSchema.shape.debtLinks.catch(() => []),
     fxOverrides: CashflowConfigSchema.shape.fxOverrides.catch(() => ({})),
     rangeMode: RangeModeSchema.catch(DEFAULT_CONFIG.rangeMode),
+    incomeGraceDays: z.number().int().min(0).max(31).catch(DEFAULT_CONFIG.incomeGraceDays),
     accounts: AccountsConfigReadSchema,
   })
   .catch(() => defaultConfig())
@@ -776,6 +787,8 @@ export type WarningCode =
   | 'missingInstallmentFee'
   /** At a statement cut, the pending principal of the card's installment plans is greater than the card debt (one per card): the payment is capped at the debt. */
   | 'installmentsExceedDebt'
+  /** A repeating income occurrence is overdue and not received (no linked deposit) but still within `incomeGraceDays`: it keeps counting as pending today. */
+  | 'expectedIncomeNotReceived'
 
 /** @deprecated Cause of the old `overdraft` warnings; not emitted since 0.6.0. */
 export type WarningCause = 'insufficientFunds' | 'notOperating' | 'noIncomeAccount'
@@ -798,7 +811,7 @@ export interface Warning {
   amount?: number
   /** cardDebtGrowing / invalidAccountsConfig: account concerned; insufficientFunds: the most short account on the first day. */
   accountId?: string
-  /** cardDebtGrowing: payment date; shortBeforeIncome: day of the worst minimum (absent when it is a month's opening balance); insufficientFunds: first day of the run. */
+  /** cardDebtGrowing: payment date; shortBeforeIncome: day of the worst minimum (absent when it is a month's opening balance); insufficientFunds: first day of the run; expectedIncomeNotReceived: date of the occurrence. */
   date?: string
   message: string
 }

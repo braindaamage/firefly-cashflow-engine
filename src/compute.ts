@@ -15,6 +15,7 @@ import { computeAccountBalances } from './accounts.js'
 import type { FlowEvent } from './accounts.js'
 import {
   DEBT_ACCOUNT_TYPES,
+  DEFAULT_CONFIG,
   PAYOFF_EPSILON,
   POSSIBLY_PAID_DAYS,
   POSSIBLY_PAID_TOLERANCE,
@@ -1006,8 +1007,59 @@ function runCore(
         })
       }
     } else {
-      // An occurrence dated today is still pending (same as one-off income and payments: date >= today).
-      for (const d of incomeOccurrences(inc, today, horizonEnd, { holidays: config.holidays })) dates.push({ date: d, idx: monthIndex(d) })
+      const occOptions = { holidays: config.holidays }
+      const grace = config.incomeGraceDays ?? DEFAULT_CONFIG.incomeGraceDays
+      // Matching window: ±grace days, at least ±1 even with grace 0 (a deposit booked one day off still matches).
+      const win = Math.max(grace, 1)
+      // Linked deposits up to today, from the whole history (not only this month).
+      const deposits: string[] = []
+      for (const j of new Set(inc.paidJournals ?? [])) {
+        if (!j) continue
+        for (const tx of txByJournal.get(j) ?? []) if (tx.type === 'deposit' && tx.date <= today) deposits.push(tx.date)
+      }
+      deposits.sort()
+      // Received occurrences: in date order, each takes the nearest unused deposit within ±win
+      // (one deposit covers one occurrence; an early deposit also covers a near future occurrence).
+      const received = new Set<string>()
+      const used = deposits.map(() => false)
+      for (const d of incomeOccurrences(inc, addDays(today, -win), addDays(today, win), occOptions)) {
+        let best = -1
+        let bestDist = Infinity
+        for (let i = 0; i < deposits.length; i++) {
+          const dist = Math.abs(dayDiff(deposits[i]!, d))
+          if (!used[i] && dist <= win && dist < bestDist) {
+            best = i
+            bestDist = dist
+          }
+        }
+        if (best >= 0) {
+          used[best] = true
+          received.add(d)
+        }
+      }
+      // Grace: an overdue occurrence not received yet still counts as pending today for `grace` days.
+      if (grace > 0) {
+        for (const d of incomeOccurrences(inc, addDays(today, -grace), addDays(today, -1), occOptions)) {
+          if (received.has(d) || d < inc.date) continue
+          dates.push({ date: d, idx: 0 })
+          // An occurrence of this month is already in the plan; one of an earlier month is rolled into it.
+          if (monthOf(d) < curMonth) {
+            const entry = scheduleEntryFor(inc.schedule, monthOf(d))
+            row.plan += toPrimary(entry?.amount ?? inc.amount, inc.currency) ?? 0
+          }
+          warnings.push({
+            code: 'expectedIncomeNotReceived',
+            month: curMonth,
+            itemId: inc.id,
+            date: d,
+            message: `Income "${inc.description}" was expected on ${d} and is not received yet: still counted as pending until ${addDays(d, grace)}`,
+          })
+        }
+      }
+      // An occurrence dated today is still pending (same as one-off income and payments: date >= today), unless received.
+      for (const d of incomeOccurrences(inc, today, horizonEnd, occOptions)) {
+        if (!received.has(d)) dates.push({ date: d, idx: monthIndex(d) })
+      }
     }
     for (const { date, idx } of dates) {
       if (idx < 0) continue

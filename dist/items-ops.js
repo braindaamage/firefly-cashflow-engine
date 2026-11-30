@@ -98,13 +98,12 @@ export function applyItemsOperation(doc, op, options = {}) {
                 items[idx] = stamp(validateItem(next), now, false);
             }
             else if (item.kind === 'income') {
-                if (item.repeat)
-                    throw new InvalidOperationError(`Income "${item.id}" repeats and cannot be marked as paid`);
                 if (op.paidAmount !== undefined && op.paidAmount < item.amount) {
                     throw new InvalidOperationError('Income cannot be partially paid');
                 }
                 const journals = [...new Set([...(item.paidJournals ?? []), ...op.journalIds])];
-                items[idx] = stamp({ ...item, status: 'paid', paidJournals: journals }, now, false);
+                // A repeating income only collects the deposits (each one marks an occurrence received); its status stays.
+                items[idx] = stamp(item.repeat ? { ...item, paidJournals: journals } : { ...item, status: 'paid', paidJournals: journals }, now, false);
             }
             else {
                 throw new InvalidOperationError(`Item "${item.id}" (${item.kind}) cannot be marked as paid`);

@@ -31,6 +31,7 @@ export const DEFAULT_CONFIG = {
     debtLinks: [],
     fxOverrides: {},
     rangeMode: 'mid',
+    incomeGraceDays: 5,
     accounts: {
         cards: [],
         nonSpendingAccountIds: [],
@@ -504,6 +505,13 @@ export const CashflowConfigSchema = z.object({
     debtLinks: z.array(DebtLinkSchema),
     fxOverrides: z.record(CurrencyCodeSchema, positive),
     rangeMode: RangeModeSchema,
+    incomeGraceDays: z
+        .number()
+        .int()
+        .min(0)
+        .max(31)
+        .default(5)
+        .describe('Calendar days an overdue, not received occurrence of a repeating income still counts as pending (0 = no grace)'),
     accounts: AccountsConfigSchema.default(() => defaultAccountsConfig()),
 });
 /**
@@ -581,6 +589,7 @@ export const CashflowConfigReadSchema = z
     debtLinks: CashflowConfigSchema.shape.debtLinks.catch(() => []),
     fxOverrides: CashflowConfigSchema.shape.fxOverrides.catch(() => ({})),
     rangeMode: RangeModeSchema.catch(DEFAULT_CONFIG.rangeMode),
+    incomeGraceDays: z.number().int().min(0).max(31).catch(DEFAULT_CONFIG.incomeGraceDays),
     accounts: AccountsConfigReadSchema,
 })
     .catch(() => defaultConfig());

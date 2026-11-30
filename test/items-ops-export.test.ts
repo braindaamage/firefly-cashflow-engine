@@ -87,7 +87,9 @@ describe('applyItemsOperation', () => {
     const d: ItemsDoc = { ...doc(), items: [...doc().items, income({ id: 'once', date: '2026-12-01', amount: 7 })] }
     const { doc: r } = applyItemsOperation(d, { op: 'markPaid', id: 'once', journalIds: ['j9'] })
     expect(r.items.at(-1)).toMatchObject({ status: 'paid', paidJournals: ['j9'] })
-    expect(() => applyItemsOperation(d, { op: 'markPaid', id: 'rep', journalIds: [] })).toThrow(InvalidOperationError)
+    // 0.17.0: a repeating income collects journals and keeps its status.
+    const rep = applyItemsOperation(d, { op: 'markPaid', id: 'rep', journalIds: [] }).doc.items.find((i) => i.id === 'rep')
+    expect(rep).toMatchObject({ status: 'fixed', paidJournals: [] })
     expect(() => applyItemsOperation(d, { op: 'markPaid', id: 'once', journalIds: [], paidAmount: 1 })).toThrow(/partially/)
     expect(() => applyItemsOperation(d, { op: 'markPaid', id: 'nope', journalIds: [] })).toThrow(ItemNotFoundError)
     expect(() => applyItemsOperation(d, { op: 'markPaid', id: 'a', journalIds: [], paidAmount: 0 })).toThrow(/> 0/)

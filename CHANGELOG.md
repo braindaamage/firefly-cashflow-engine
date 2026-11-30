@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.17.0
+
+Funcionalidad nueva (ocurrencias recibidas y gracia de los ingresos que se repiten), así que sube la minor.
+
+- `markPaid` sobre un ingreso que se repite ya no da error: añade los `journalIds` a `paidJournals` (sin duplicados) y deja el `status` como está. Con `paidAmount` < `amount` da el mismo error que un ingreso puntual.
+- Ocurrencia recibida: los depósitos de los journals vinculados (todo el historial cargado hasta hoy, no solo el mes en curso) marcan como recibidas las ocurrencias cercanas. Una ocurrencia cuenta como recibida si hay un depósito a ±`incomeGraceDays` días (mínimo ±1 aunque la gracia sea 0, para tolerar un día de diferencia). Cada depósito cubre una sola ocurrencia: en orden de fecha, cada ocurrencia toma el depósito libre más cercano. Una ocurrencia de hoy o futura ya recibida (p. ej. sueldo adelantado) no se proyecta, así que el sueldo que llegó hoy y está vinculado ya no cuenta dos veces. `row.actual` no cambia.
+- Nueva opción `incomeGraceDays` en la configuración (entero 0–31, por defecto 5): una ocurrencia vencida y no recibida de un ingreso que se repite sigue pendiente durante esos días naturales. Se cuenta hoy (índice 0); si es de un mes anterior se suma al plan del mes en curso. 0 = sin gracia. Al leer, un valor inválido vuelve a 5.
+- Nuevo aviso `expectedIncomeNotReceived` (con `month`, `itemId` y `date` de la ocurrencia) para cada ocurrencia que sigue pendiente por la gracia.
+
 ## 0.16.1
 
 - Arreglo: la ocurrencia de un ingreso que se repite y cae HOY sigue pendiente (antes se proyectaba desde mañana y se perdía, p. ej. el sueldo el último día hábil cuando ese día es hoy). Así queda igual que los ingresos puntuales y los pagos (`fecha >= hoy`). Si el ingreso ya llegó a Firefly hoy y no está vinculado, puede contarse a la vez en Real y en Pendiente hasta que se vincule.

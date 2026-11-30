@@ -32,6 +32,7 @@ export declare const DEFAULT_CONFIG: {
     }[];
     fxOverrides: Record<string, number>;
     rangeMode: "min" | "mid" | "max";
+    incomeGraceDays: number;
     accounts: AccountsConfig;
 };
 /** A fresh copy of the default `accounts` configuration. */
@@ -3131,6 +3132,7 @@ export declare const CashflowConfigSchema: z.ZodObject<{
     }>, "many">;
     fxOverrides: z.ZodRecord<z.ZodString, z.ZodNumber>;
     rangeMode: z.ZodEnum<["min", "mid", "max"]>;
+    incomeGraceDays: z.ZodDefault<z.ZodNumber>;
     accounts: z.ZodDefault<z.ZodObject<{
         incomeAccountId: z.ZodOptional<z.ZodString>;
         fundAccountId: z.ZodOptional<z.ZodString>;
@@ -3402,6 +3404,7 @@ export declare const CashflowConfigSchema: z.ZodObject<{
     }[];
     fxOverrides: Record<string, number>;
     rangeMode: "mid" | "min" | "max";
+    incomeGraceDays: number;
     accounts: {
         cards: {
             accountId: string;
@@ -3457,6 +3460,7 @@ export declare const CashflowConfigSchema: z.ZodObject<{
     fxOverrides: Record<string, number>;
     rangeMode: "mid" | "min" | "max";
     holidays?: string[] | undefined;
+    incomeGraceDays?: number | undefined;
     accounts?: {
         cards: {
             accountId: string;
@@ -3524,6 +3528,7 @@ export declare const CashflowConfigReadSchema: z.ZodCatch<z.ZodObject<{
     }>, "many">>;
     fxOverrides: z.ZodCatch<z.ZodRecord<z.ZodString, z.ZodNumber>>;
     rangeMode: z.ZodCatch<z.ZodEnum<["min", "mid", "max"]>>;
+    incomeGraceDays: z.ZodCatch<z.ZodNumber>;
     accounts: z.ZodCatch<z.ZodEffects<z.ZodObject<{
         incomeAccountId: z.ZodCatch<z.ZodOptional<z.ZodString>>;
         fundAccountId: z.ZodCatch<z.ZodOptional<z.ZodString>>;
@@ -3693,6 +3698,7 @@ export declare const CashflowConfigReadSchema: z.ZodCatch<z.ZodObject<{
     }[];
     fxOverrides: Record<string, number>;
     rangeMode: "mid" | "min" | "max";
+    incomeGraceDays: number;
     accounts: {
         cards: {
             accountId: string;
@@ -3745,6 +3751,7 @@ export declare const CashflowConfigReadSchema: z.ZodCatch<z.ZodObject<{
     debtLinks?: unknown;
     fxOverrides?: unknown;
     rangeMode?: unknown;
+    incomeGraceDays?: unknown;
     accounts?: unknown;
 }>>;
 /** Parses a stored configuration tolerantly (never throws). */
@@ -3851,7 +3858,9 @@ export type WarningCode = 'overdue' | 'overdueIncome' | 'possiblyPaid' | 'negati
 /** A `cardInstallments` item has no explicit fee and the card's `installmentFees` has no entry for its operation and count (one per item): no fee is charged. */
  | 'missingInstallmentFee'
 /** At a statement cut, the pending principal of the card's installment plans is greater than the card debt (one per card): the payment is capped at the debt. */
- | 'installmentsExceedDebt';
+ | 'installmentsExceedDebt'
+/** A repeating income occurrence is overdue and not received (no linked deposit) but still within `incomeGraceDays`: it keeps counting as pending today. */
+ | 'expectedIncomeNotReceived';
 /** @deprecated Cause of the old `overdraft` warnings; not emitted since 0.6.0. */
 export type WarningCause = 'insufficientFunds' | 'notOperating' | 'noIncomeAccount';
 export interface Warning {
@@ -3872,7 +3881,7 @@ export interface Warning {
     amount?: number;
     /** cardDebtGrowing / invalidAccountsConfig: account concerned; insufficientFunds: the most short account on the first day. */
     accountId?: string;
-    /** cardDebtGrowing: payment date; shortBeforeIncome: day of the worst minimum (absent when it is a month's opening balance); insufficientFunds: first day of the run. */
+    /** cardDebtGrowing: payment date; shortBeforeIncome: day of the worst minimum (absent when it is a month's opening balance); insufficientFunds: first day of the run; expectedIncomeNotReceived: date of the occurrence. */
     date?: string;
     message: string;
 }
