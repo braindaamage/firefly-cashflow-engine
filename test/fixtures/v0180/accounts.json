@@ -1,0 +1,1062 @@
+{
+  "months": [
+    "2026-12",
+    "2027-01",
+    "2027-02",
+    "2027-03",
+    "2027-04",
+    "2027-05",
+    "2027-06"
+  ],
+  "currency": {
+    "code": "EUR",
+    "decimalPlaces": 2
+  },
+  "income": {
+    "total": [
+      2500,
+      2500,
+      2500,
+      2500,
+      2500,
+      2500,
+      2500
+    ],
+    "rows": [
+      {
+        "id": "sueldo",
+        "label": "Sueldo",
+        "values": [
+          2500,
+          2500,
+          2500,
+          2500,
+          2500,
+          2500,
+          2500
+        ],
+        "cells": [
+          {
+            "itemIds": [
+              "sueldo"
+            ],
+            "dates": [
+              "2026-12-31"
+            ]
+          },
+          {
+            "itemIds": [
+              "sueldo"
+            ],
+            "dates": [
+              "2027-01-29"
+            ]
+          },
+          {
+            "itemIds": [
+              "sueldo"
+            ],
+            "dates": [
+              "2027-02-26"
+            ]
+          },
+          {
+            "itemIds": [
+              "sueldo"
+            ],
+            "dates": [
+              "2027-03-31"
+            ]
+          },
+          {
+            "itemIds": [
+              "sueldo"
+            ],
+            "dates": [
+              "2027-04-30"
+            ]
+          },
+          {
+            "itemIds": [
+              "sueldo"
+            ],
+            "dates": [
+              "2027-05-31"
+            ]
+          },
+          {
+            "itemIds": [
+              "sueldo"
+            ],
+            "dates": [
+              "2027-06-30"
+            ]
+          }
+        ],
+        "currency": "EUR",
+        "plan": 2500,
+        "actual": 0
+      }
+    ],
+    "planTotal": 2500,
+    "actualTotal": 0
+  },
+  "variable": {
+    "total": [
+      730.25,
+      812.45,
+      803.3,
+      962.45,
+      962.45,
+      812.45,
+      812.45
+    ],
+    "rows": [
+      {
+        "id": "Supermercado",
+        "label": "Supermercado",
+        "values": [
+          178.95,
+          243.15,
+          234,
+          243.15,
+          243.15,
+          243.15,
+          243.15
+        ],
+        "cells": [
+          null,
+          null,
+          {
+            "manual": true,
+            "estimated": true,
+            "itemIds": [
+              "super-usd"
+            ]
+          },
+          null,
+          null,
+          null,
+          null
+        ],
+        "currency": "USD",
+        "plan": 243.15,
+        "actual": 64.2
+      },
+      {
+        "id": "Ropa",
+        "label": "Ropa",
+        "values": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "cells": [
+          {
+            "manual": true,
+            "itemIds": [
+              "ropa-en-compras"
+            ]
+          },
+          {
+            "manual": true,
+            "itemIds": [
+              "ropa-en-compras"
+            ]
+          },
+          {
+            "manual": true,
+            "itemIds": [
+              "ropa-en-compras"
+            ]
+          },
+          {
+            "manual": true,
+            "itemIds": [
+              "ropa-en-compras"
+            ]
+          },
+          {
+            "manual": true,
+            "itemIds": [
+              "ropa-en-compras"
+            ]
+          },
+          {
+            "manual": true,
+            "itemIds": [
+              "ropa-en-compras"
+            ]
+          },
+          {
+            "manual": true,
+            "itemIds": [
+              "ropa-en-compras"
+            ]
+          }
+        ],
+        "currency": "EUR",
+        "plan": 0,
+        "actual": 149.3
+      },
+      {
+        "id": "Restaurantes",
+        "label": "Restaurantes",
+        "values": [
+          58.05,
+          58.05,
+          58.05,
+          58.05,
+          58.05,
+          58.05,
+          58.05
+        ],
+        "cells": [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "plan": 58.05,
+        "actual": 0
+      },
+      {
+        "id": "Salidas",
+        "label": "Salidas",
+        "values": [
+          182,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200
+        ],
+        "cells": [
+          {
+            "manual": true,
+            "itemIds": [
+              "salidas-presupuesto"
+            ]
+          },
+          {
+            "manual": true,
+            "itemIds": [
+              "salidas-presupuesto"
+            ]
+          },
+          {
+            "manual": true,
+            "itemIds": [
+              "salidas-presupuesto"
+            ]
+          },
+          {
+            "manual": true,
+            "itemIds": [
+              "salidas-presupuesto"
+            ]
+          },
+          {
+            "manual": true,
+            "itemIds": [
+              "salidas-presupuesto"
+            ]
+          },
+          {
+            "manual": true,
+            "itemIds": [
+              "salidas-presupuesto"
+            ]
+          },
+          {
+            "manual": true,
+            "itemIds": [
+              "salidas-presupuesto"
+            ]
+          }
+        ],
+        "currency": "EUR",
+        "plan": 200,
+        "actual": 18
+      },
+      {
+        "id": "Compras",
+        "label": "Compras",
+        "values": [
+          300,
+          300,
+          300,
+          450,
+          450,
+          300,
+          300
+        ],
+        "cells": [
+          {
+            "manual": true,
+            "estimated": true,
+            "itemIds": [
+              "compras-presupuesto"
+            ]
+          },
+          {
+            "manual": true,
+            "estimated": true,
+            "itemIds": [
+              "compras-presupuesto"
+            ]
+          },
+          {
+            "manual": true,
+            "estimated": true,
+            "itemIds": [
+              "compras-presupuesto"
+            ]
+          },
+          {
+            "manual": true,
+            "estimated": true,
+            "itemIds": [
+              "compras-presupuesto"
+            ],
+            "scheduleFrom": [
+              "2027-03"
+            ]
+          },
+          {
+            "manual": true,
+            "estimated": true,
+            "itemIds": [
+              "compras-presupuesto"
+            ],
+            "scheduleFrom": [
+              "2027-03"
+            ]
+          },
+          {
+            "manual": true,
+            "estimated": true,
+            "itemIds": [
+              "compras-presupuesto"
+            ]
+          },
+          {
+            "manual": true,
+            "estimated": true,
+            "itemIds": [
+              "compras-presupuesto"
+            ]
+          }
+        ],
+        "currency": "EUR",
+        "plan": 300,
+        "actual": 0
+      },
+      {
+        "id": "(sin categoría)",
+        "label": "(sin categoría)",
+        "values": [
+          11.25,
+          11.25,
+          11.25,
+          11.25,
+          11.25,
+          11.25,
+          11.25
+        ],
+        "cells": [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "plan": 11.25,
+        "actual": 0
+      },
+      {
+        "id": "Otros",
+        "label": "Otros",
+        "values": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "cells": [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "plan": 0,
+        "actual": 9.99
+      }
+    ],
+    "planTotal": 812.45,
+    "actualTotal": 241.49
+  },
+  "bills": {
+    "total": [
+      33.33,
+      33.33,
+      33.33,
+      33.33,
+      33.33,
+      33.33,
+      33.33
+    ],
+    "rows": [
+      {
+        "id": "b1",
+        "label": "Luz",
+        "values": [
+          33.33,
+          33.33,
+          33.33,
+          33.33,
+          33.33,
+          33.33,
+          33.33
+        ],
+        "cells": [
+          {
+            "dates": [
+              "2026-12-20"
+            ]
+          },
+          {
+            "dates": [
+              "2027-01-20"
+            ]
+          },
+          {
+            "dates": [
+              "2027-02-20"
+            ]
+          },
+          {
+            "dates": [
+              "2027-03-20"
+            ]
+          },
+          {
+            "dates": [
+              "2027-04-20"
+            ]
+          },
+          {
+            "dates": [
+              "2027-05-20"
+            ]
+          },
+          {
+            "dates": [
+              "2027-06-20"
+            ]
+          }
+        ],
+        "currency": "EUR",
+        "plan": 33.33,
+        "actual": 0
+      }
+    ],
+    "planTotal": 33.33,
+    "actualTotal": 0
+  },
+  "payments": {
+    "total": [
+      120,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "rows": [
+      {
+        "id": "pago-1",
+        "label": "Seguro coche",
+        "values": [
+          120,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "cells": [
+          {
+            "itemIds": [
+              "pago-1"
+            ],
+            "dates": [
+              "2026-12-10"
+            ]
+          },
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "currency": "EUR",
+        "plan": 120,
+        "actual": 0
+      }
+    ],
+    "planTotal": 120,
+    "actualTotal": 0
+  },
+  "outflow": [
+    883.58,
+    845.78,
+    836.63,
+    995.78,
+    995.78,
+    845.78,
+    845.78
+  ],
+  "net": [
+    1616.42,
+    1654.22,
+    1663.37,
+    1504.22,
+    1504.22,
+    1654.22,
+    1654.22
+  ],
+  "balance": [
+    9404.5,
+    11058.72,
+    12722.09,
+    14226.31,
+    15730.53,
+    17384.75,
+    19038.97
+  ],
+  "startingBalance": 7788.08,
+  "debts": [],
+  "accountNeeds": [
+    {
+      "accountId": "1",
+      "accountName": "Main",
+      "month": "2026-12",
+      "amount": 120,
+      "earliestDate": "2026-12-10"
+    }
+  ],
+  "incomeReference": null,
+  "categoryStats": [
+    {
+      "category": "Impuestos",
+      "mode": "excluded",
+      "mean": 300,
+      "median": 300,
+      "monthsWithData": 6
+    },
+    {
+      "category": "Supermercado",
+      "mode": "average",
+      "mean": 243.15,
+      "median": 243.15,
+      "monthsWithData": 6
+    },
+    {
+      "category": "Ropa",
+      "mode": "average",
+      "mean": 67,
+      "median": 60,
+      "monthsWithData": 3
+    },
+    {
+      "category": "Restaurantes",
+      "mode": "average",
+      "mean": 58.05,
+      "median": 58.05,
+      "monthsWithData": 6
+    },
+    {
+      "category": "Salidas",
+      "mode": "average",
+      "mean": 40,
+      "median": 40,
+      "monthsWithData": 6
+    },
+    {
+      "category": "Compras",
+      "mode": "average",
+      "mean": 26.67,
+      "median": 0,
+      "monthsWithData": 2
+    },
+    {
+      "category": "(sin categoría)",
+      "mode": "average",
+      "mean": 11.25,
+      "median": 11.25,
+      "monthsWithData": 6
+    }
+  ],
+  "currentMonth": {
+    "month": "2026-12",
+    "plan": {
+      "income": 2500,
+      "outflow": 965.78,
+      "net": 1534.22
+    },
+    "actual": {
+      "income": 0,
+      "outflow": 241.49,
+      "net": -241.49
+    }
+  },
+  "accountBalances": {
+    "rows": [
+      {
+        "id": "1",
+        "name": "Main",
+        "currency": "EUR",
+        "kind": "asset",
+        "start": 3200.45,
+        "startPrimary": 3200.45,
+        "endOfMonth": [
+          4811.85,
+          6363.23,
+          8070.41,
+          9606.65,
+          11178.85,
+          12877.48,
+          14587.29
+        ],
+        "endOfMonthPrimary": [
+          4811.85,
+          6363.23,
+          8070.41,
+          9606.65,
+          11178.85,
+          12877.48,
+          14587.29
+        ],
+        "minBeforeIncome": [
+          2327.66,
+          3916.88,
+          5628.83,
+          7129.38,
+          8702.32,
+          10395.36,
+          12105.76
+        ],
+        "minBeforeIncomePrimary": [
+          2327.66,
+          3916.88,
+          5628.83,
+          7129.38,
+          8702.32,
+          10395.36,
+          12105.76
+        ],
+        "minPrimary": 2327.66,
+        "minDate": "2026-12-30"
+      },
+      {
+        "id": "2",
+        "name": "Savings",
+        "currency": "EUR",
+        "kind": "asset",
+        "start": 5000,
+        "startPrimary": 5000,
+        "endOfMonth": [
+          5000,
+          4950,
+          4900,
+          4850,
+          4800,
+          4750,
+          4700
+        ],
+        "endOfMonthPrimary": [
+          5000,
+          4950,
+          4900,
+          4850,
+          4800,
+          4750,
+          4700
+        ],
+        "minBeforeIncome": [
+          5000.01,
+          4954.84,
+          4905.36,
+          4851.61,
+          4801.67,
+          4751.61,
+          4701.67
+        ],
+        "minBeforeIncomePrimary": [
+          5000.01,
+          4954.84,
+          4905.36,
+          4851.61,
+          4801.67,
+          4751.61,
+          4701.67
+        ],
+        "minPrimary": 4700,
+        "minDate": "2027-06-30"
+      },
+      {
+        "id": "3",
+        "name": "Visa",
+        "currency": "EUR",
+        "kind": "card",
+        "start": -412.37,
+        "startPrimary": -412.37,
+        "endOfMonth": [
+          -407.35,
+          -254.51,
+          -248.32,
+          -230.34,
+          -248.32,
+          -242.73,
+          -248.32
+        ],
+        "endOfMonthPrimary": [
+          -407.35,
+          -254.51,
+          -248.32,
+          -230.34,
+          -248.32,
+          -242.73,
+          -248.32
+        ],
+        "minBeforeIncome": [
+          -399.61,
+          -234.38,
+          -226.03,
+          -223.63,
+          -241.38,
+          -236.01,
+          -241.38
+        ],
+        "minBeforeIncomePrimary": [
+          -399.61,
+          -234.38,
+          -226.03,
+          -223.63,
+          -241.38,
+          -236.01,
+          -241.38
+        ],
+        "minPrimary": -451.09,
+        "minDate": "2026-12-05",
+        "card": {
+          "payment": [
+            245.07,
+            360.89,
+            214.24,
+            226.03,
+            190.07,
+            213.64,
+            202.46
+          ],
+          "paymentPrimary": [
+            245.07,
+            360.89,
+            214.24,
+            226.03,
+            190.07,
+            213.64,
+            202.46
+          ],
+          "paymentActual": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "paymentActualPrimary": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "installments": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "installmentsPrimary": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "installmentsRemaining": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "installmentsRemainingPrimary": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "hasInstallments": false
+        }
+      }
+    ],
+    "transfers": [
+      {
+        "date": "2026-12-06",
+        "fromId": "1",
+        "toId": "3",
+        "amountPrimary": 245.07,
+        "reason": "cardPayment"
+      },
+      {
+        "date": "2027-01-06",
+        "fromId": "1",
+        "toId": "3",
+        "amountPrimary": 360.89,
+        "reason": "cardPayment"
+      },
+      {
+        "date": "2027-02-06",
+        "fromId": "1",
+        "toId": "3",
+        "amountPrimary": 214.24,
+        "reason": "cardPayment"
+      },
+      {
+        "date": "2027-03-06",
+        "fromId": "1",
+        "toId": "3",
+        "amountPrimary": 226.03,
+        "reason": "cardPayment"
+      },
+      {
+        "date": "2027-04-06",
+        "fromId": "1",
+        "toId": "3",
+        "amountPrimary": 190.07,
+        "reason": "cardPayment"
+      },
+      {
+        "date": "2027-05-06",
+        "fromId": "1",
+        "toId": "3",
+        "amountPrimary": 213.64,
+        "reason": "cardPayment"
+      },
+      {
+        "date": "2027-06-06",
+        "fromId": "1",
+        "toId": "3",
+        "amountPrimary": 202.46,
+        "reason": "cardPayment"
+      }
+    ],
+    "check": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "checkMinBeforeIncome": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "assignments": [
+      {
+        "kind": "bill",
+        "key": "b1",
+        "label": "Luz",
+        "accountId": "1",
+        "accountName": "Main",
+        "source": "inferred"
+      },
+      {
+        "kind": "category",
+        "key": "(sin categoría)",
+        "label": "(sin categoría)",
+        "accountId": "1",
+        "accountName": "Main",
+        "source": "inferred"
+      },
+      {
+        "kind": "category",
+        "key": "Compras",
+        "label": "Compras",
+        "accountId": "1",
+        "accountName": "Main",
+        "source": "config"
+      },
+      {
+        "kind": "category",
+        "key": "Restaurantes",
+        "label": "Restaurantes",
+        "accountId": "3",
+        "accountName": "Visa",
+        "source": "inferred"
+      },
+      {
+        "kind": "category",
+        "key": "Salidas",
+        "label": "Salidas",
+        "accountId": "3",
+        "accountName": "Visa",
+        "source": "item"
+      },
+      {
+        "kind": "category",
+        "key": "Salidas",
+        "label": "Salidas",
+        "accountId": "2",
+        "accountName": "Savings",
+        "source": "split"
+      },
+      {
+        "kind": "category",
+        "key": "Supermercado",
+        "label": "Supermercado",
+        "accountId": "1",
+        "accountName": "Main",
+        "source": "inferred"
+      }
+    ]
+  },
+  "minBeforeIncome": {
+    "value": [
+      6928.06,
+      8637.34,
+      10308.16,
+      11757.36,
+      13262.61,
+      14910.96,
+      16566.05
+    ],
+    "date": [
+      "2026-12-30",
+      "2027-01-28",
+      "2027-02-25",
+      "2027-03-30",
+      "2027-04-29",
+      "2027-05-30",
+      "2027-06-29"
+    ],
+    "incomeDate": [
+      "2026-12-31",
+      "2027-01-29",
+      "2027-02-26",
+      "2027-03-31",
+      "2027-04-30",
+      "2027-05-31",
+      "2027-06-30"
+    ]
+  },
+  "cashBeforeIncome": {
+    "value": [
+      7327.66,
+      8871.72,
+      10534.18,
+      11980.99,
+      13503.99,
+      15146.97,
+      16807.43
+    ],
+    "date": [
+      "2026-12-30",
+      "2027-01-28",
+      "2027-02-25",
+      "2027-03-30",
+      "2027-04-29",
+      "2027-05-30",
+      "2027-06-29"
+    ]
+  },
+  "warnings": [],
+  "meta": {
+    "today": "2026-12-01",
+    "horizonMonths": 6,
+    "historyMonths": 6,
+    "historyMonthsUsed": 6,
+    "historyRange": {
+      "from": "2026-06-01",
+      "to": "2026-11-30"
+    },
+    "rangeMode": "mid",
+    "ratesUsed": {
+      "USD": {
+        "factor": 0.9,
+        "date": "2026-11-28",
+        "source": "firefly"
+      }
+    },
+    "scenario": false
+  },
+  "milestones": {
+    "debts": [],
+    "cashPositiveFrom": "2026-12",
+    "totalPositiveFrom": "2026-12",
+    "worstCash": {
+      "value": 7327.66,
+      "month": "2026-12"
+    },
+    "savings": {
+      "monthlyAverage": 1605.75,
+      "months": 6,
+      "fromMonth": "2027-01"
+    }
+  },
+  "notes": [],
+  "reminders": []
+}
