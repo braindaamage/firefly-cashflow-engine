@@ -13,6 +13,9 @@ import { resolveScenarioItems } from './scenarios.js'
 import type {
   AccountInput,
   BillInput,
+  BudgetAutoType,
+  BudgetInput,
+  BudgetRuleInput,
   CashflowConfig,
   CurrencyInfo,
   CurrentMonthTransfer,
@@ -296,6 +299,8 @@ interface SplitRaw {
   pc_amount?: string | null
   description?: string | null
   category_name?: string | null
+  budget_id?: string | number | null
+  budget_name?: string | null
   bill_id?: string | number | null
   source_id?: string | number | null
   source_type?: string | null
@@ -303,6 +308,27 @@ interface SplitRaw {
   destination_type?: string | null
 }
 type TransactionGroupRaw = Resource<{ transactions?: SplitRaw[] }>
+type BudgetRaw = Resource<{
+  name: string
+  active?: boolean
+  auto_budget_type?: string | null
+  auto_budget_amount?: string | number | null
+  auto_budget_period?: string | null
+  currency_code?: string | null
+}>
+type BudgetLimitRaw = Resource<{ start: string; end: string; amount: string | number; currency_code?: string | null }>
+interface RuleTriggerRaw {
+  type: string
+  value?: string | null
+  active?: boolean
+  prohibited?: boolean
+}
+interface RuleActionRaw {
+  type: string
+  value?: string | null
+  active?: boolean
+}
+type RuleRaw = Resource<{ active?: boolean; triggers?: RuleTriggerRaw[]; actions?: RuleActionRaw[] }>
 type ExchangeRateRaw = Resource<{ rate: string; date: string }>
 
 function num(v: string | number | null | undefined): number | null {
@@ -378,10 +404,72 @@ export function flattenTransactions(groups: TransactionGroupRaw[], primary: stri
         destinationId: str(s.destination_id),
         destinationType: s.destination_type ?? null,
         description: s.description ?? '',
+        // Only when the split has a budget, so transactions without one keep the shape of 0.18.0.
+        ...(str(s.budget_id) !== null ? { budgetId: str(s.budget_id), budgetName: s.budget_name ?? null } : {}),
       })
     }
   }
   return out
+}
+
+const AUTO_TYPES: readonly string[] = ['reset', 'rollover', 'adjusted']
+
+export function mapBudget(raw: BudgetRaw, limits: BudgetLimitRaw[], primary: string): BudgetInput {
+  const a = raw.attributes
+  const type = a.auto_budget_type ?? null
+  return {
+    id: String(raw.id),
+    name: a.name,
+    active: a.active ?? true,
+    autoType: type !== null && AUTO_TYPES.includes(type) ? (type as BudgetAutoType) : null,
+    autoAmount: num(a.auto_budget_amount),
+    autoPeriod: a.auto_budget_period ?? null,
+    currency: a.currency_code ?? primary,
+    limits: limits.map((l) => ({
+      start: toDateOnly(l.attributes.start),
+      end: toDateOnly(l.attributes.end),
+      amount: num(l.attributes.amount) ?? 0,
+      currency: l.attributes.currency_code ?? a.currency_code ?? primary,
+    })),
+  }
+}
+
+/** Rules with an active `set_budget` action and active, non-prohibited `category_is` triggers (others are dropped). */
+export function mapBudgetRules(raws: RuleRaw[]): BudgetRuleInput[] {
+  const out: BudgetRuleInput[] = []
+  for (const r of raws) {
+    const a = r.attributes
+    const action = (a.actions ?? []).find((x) => x.type === 'set_budget' && x.active !== false && x.value)
+    if (!action) continue
+    const categories = (a.triggers ?? [])
+      .filter((t) => t.type === 'category_is' && t.active !== false && t.prohibited !== true && t.value)
+      .map((t) => t.value!)
+    if (categories.length === 0) continue
+    out.push({ id: String(r.id), active: a.active ?? true, budgetName: action.value!, categories })
+  }
+  return out
+}
+
+/**
+ * Active budgets with their limits from the start of the current month to `end`, and the budget rules.
+ * Any failure gives `{ unavailable: true }` (the projection goes on without budget groups).
+ */
+async function loadBudgets(
+  client: FireflyClient,
+  primary: string,
+  start: string,
+  end: string,
+): Promise<{ budgets: BudgetInput[]; rules: BudgetRuleInput[]; unavailable: boolean }> {
+  try {
+    const [budgets, rules] = await Promise.all([client.getAll<BudgetRaw>('/budgets'), client.getAll<RuleRaw>('/rules')])
+    const active = budgets.filter((b) => b.attributes.active !== false)
+    const limits = await Promise.all(
+      active.map((b) => client.getAll<BudgetLimitRaw>(`/budgets/${encodeURIComponent(String(b.id))}/limits?start=${start}&end=${end}`)),
+    )
+    return { budgets: active.map((b, i) => mapBudget(b, limits[i]!, primary)), rules: mapBudgetRules(rules), unavailable: false }
+  } catch {
+    return { budgets: [], rules: [], unavailable: true }
+  }
 }
 
 /** Flattens the splits of transaction groups into transfers (other split types are ignored). */
@@ -486,10 +574,12 @@ export async function loadProjectionData(options: LoadOptions): Promise<Projecti
   const primary = currency.code
 
   const historyFrom = firstDayOfMonth(addMonthsToMonth(curMonth, -config.historyMonths))
-  const [withdrawals, deposits, transferGroups] = await Promise.all([
+  const horizonEnd = lastDayOfMonth(addMonthsToMonth(curMonth, config.horizonMonths))
+  const [withdrawals, deposits, transferGroups, budgetData] = await Promise.all([
     client.getAll<TransactionGroupRaw>(`/transactions?type=withdrawal&start=${historyFrom}&end=${today}`),
     client.getAll<TransactionGroupRaw>(`/transactions?type=deposit&start=${historyFrom}&end=${today}`),
     client.getAll<TransactionGroupRaw>(`/transactions?type=transfer&start=${firstDayOfMonth(curMonth)}&end=${today}`),
+    loadBudgets(client, primary, firstDayOfMonth(curMonth), horizonEnd),
   ])
 
   const accounts = [
@@ -508,6 +598,10 @@ export async function loadProjectionData(options: LoadOptions): Promise<Projecti
   for (const i of [...itemsDoc.items, ...(options.extraItems ?? [])]) if ('currency' in i && i.currency) needed.add(i.currency)
   for (const t of transactions) if (t.pcAmount === null) needed.add(t.currency)
   for (const t of currentMonthTransfers) if (t.pcAmount === null) needed.add(t.currency)
+  for (const b of budgetData.budgets) {
+    if (b.autoAmount !== null) needed.add(b.currency)
+    for (const l of b.limits) needed.add(l.currency)
+  }
   needed.delete(primary)
 
   const ratesUsed: Record<string, RateUsed> = {}
@@ -535,5 +629,8 @@ export async function loadProjectionData(options: LoadOptions): Promise<Projecti
     itemsDoc,
     config,
     historyRange: { from: historyFrom, to: today },
+    budgets: budgetData.budgets,
+    budgetRules: budgetData.rules,
+    ...(budgetData.unavailable ? { budgetsUnavailable: true } : {}),
   }
 }

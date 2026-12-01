@@ -15,6 +15,8 @@ export {
   serializedSize,
   flattenTransactions,
   flattenTransfers,
+  mapBudget,
+  mapBudgetRules,
   mapAccount,
   mapBill,
   FireflyApiError,
