@@ -222,6 +222,43 @@ describe('budget groups: actual of the current month', () => {
     expect(warn(r, 'memberOtherBudget').map((w) => [w.category, w.budget, w.count])).toEqual([['Ropa', 'Salidas', 1]])
   })
 
+  it('an active budget without members carried this month forms its own group (its budget rules)', () => {
+    const viajes = compras({ id: '3', name: 'Viajes', autoType: 'reset', autoAmount: 500, limits: [] })
+    const r = run({ budgets: [compras(), salidas(), viajes], transactions: history([tx({ date: '2026-12-01', amount: 70, category: 'Ropa', sourceId: '5', budgetId: '3', budgetName: 'Viajes' })]) })
+    const v = rowOf(r, 'budget:3')
+    expect([v.plan, v.actual, v.values[0], v.values[1]]).toEqual([500, 70, 430, 500])
+    expect(v.children!.map((c) => [c.id, c.actual])).toEqual([['Ropa', 70]])
+    const g = rowOf(r, 'budget:1')
+    expect([g.plan, g.actual, g.values[0]]).toEqual([318.05, 149.3, 168.75])
+    expect(warn(r, 'memberOtherBudget').map((w) => [w.category, w.budget, w.count])).toEqual([['Ropa', 'Viajes', 1]])
+    expect(warn(r, 'memberWithoutBudget')).toEqual([])
+    // Its pending amount goes to the account of the category that spent it.
+    expect(r.accountBalances.assignments.some((x) => x.kind === 'category' && x.key === 'Ropa' && x.accountId === '5')).toBe(true)
+  })
+
+  it('an active budget without members and without spending this month is not a group', () => {
+    const r = run({ budgets: [compras(), salidas(), compras({ id: '3', name: 'Viajes', autoAmount: 500, limits: [] })] })
+    expect(r.variable.rows.map((x) => x.id)).not.toContain('budget:3')
+  })
+
+  it('a budget that is not active counts in the group of its category with inactiveBudget (not memberWithoutBudget)', () => {
+    const r = run({
+      budgets: [compras(), salidas(), compras({ id: '3', name: 'Viejo', active: false })],
+      transactions: history([
+        tx({ date: '2026-12-01', amount: 10, category: 'Ropa', budgetId: '3', budgetName: 'Viejo' }),
+        tx({ date: '2026-12-01', amount: 7, category: 'Varios', budgetId: '99', budgetName: 'Borrado' }),
+      ]),
+    })
+    expect(rowOf(r, 'budget:1').actual).toBe(159.3)
+    expect(rowOf(r, 'Varios').actual).toBe(7)
+    expect(r.variable.rows.map((x) => x.id)).not.toContain('budget:3')
+    expect(warn(r, 'inactiveBudget').map((w) => [w.category, w.budget, w.count])).toEqual([
+      ['Ropa', 'Viejo', 1],
+      ['Varios', 'Borrado', 1],
+    ])
+    expect(warn(r, 'memberWithoutBudget')).toEqual([])
+  })
+
   it('uses the same variable filters: bills, excluded categories and debt payments are not group spending', () => {
     const r = run({
       transactions: history([
@@ -243,12 +280,44 @@ describe('budget groups: membership', () => {
     const extra = [
       tx({ date: '2026-10-05', amount: 10, category: 'Hobbies', budgetId: '2' }),
       tx({ date: '2026-10-06', amount: 10, category: 'Hobbies', budgetId: '2' }),
+      tx({ date: '2026-09-06', amount: 10, category: 'Hobbies', budgetId: '2' }),
       tx({ date: '2026-10-07', amount: 10, category: 'Hobbies', budgetId: '1' }),
       tx({ date: '2026-10-08', amount: 10, category: 'Hobbies' }), // without budget: not counted
     ]
     const r = run({ transactions: history(extra) })
     expect(members(r, 'budget:2')).toContain('Hobbies')
     expect(members(r, 'budget:1')).not.toContain('Hobbies')
+    // 3 of 5 with Salidas; the rule backs Compras, so the votes alone decide.
+    expect(warn(r, 'memberByVotesOnly').map((w) => [w.category, w.budget])).toEqual([['Hobbies', 'Salidas']])
+    expect(warn(r, 'memberAmbiguous')).toEqual([])
+  })
+
+  it('one stray budgeted transaction does not move a category: memberAmbiguous and its average stays', () => {
+    const r = run({ transactions: history([tx({ date: '2026-08-04', amount: 15, category: 'Supermercado', budgetId: '1' })]) })
+    expect(members(r, 'budget:1')).not.toContain('Supermercado')
+    expect(rowOf(r, 'Supermercado').values[1]).toBe(round2(240 + 15 / 6))
+    expect(warn(r, 'memberAmbiguous').map((w) => [w.category, w.budget, w.count, w.total])).toEqual([['Supermercado', 'Compras', 1, 7]])
+    // The December figures do not move.
+    const g = rowOf(r, 'budget:1')
+    expect([g.plan, g.actual, g.values[0], g.values[1], g.budget!.rollover]).toEqual([318.05, 149.3, 168.75, 300, 18.05])
+  })
+
+  it('needs at least 2 votes, and the current month does not vote', () => {
+    const r = run({
+      rules: [],
+      transactions: history([
+        tx({ date: '2026-10-04', amount: 50, category: 'Cine', budgetId: '2' }), // 1 of 1: not enough
+        tx({ date: '2026-12-01', amount: 20, category: 'Libros', budgetId: '2' }),
+        tx({ date: '2026-12-01', amount: 20, category: 'Libros', budgetId: '2' }),
+      ]),
+    })
+    // Libros is a child only because its spending carried the budget (not a member: an override on it would apply).
+    expect(members(r, 'budget:2')).toEqual(['Libros', 'Salidas'])
+    expect(warn(r, 'memberByVotesOnly').map((w) => w.category)).toEqual(['Ropa'])
+    expect(warn(r, 'memberAmbiguous').map((w) => [w.category, w.count, w.total])).toEqual([['Cine', 1, 1]])
+    // Their current spending still counts in the budget it carries.
+    expect(rowOf(r, 'budget:2').actual).toBe(40)
+    expect(rowOf(r, 'Cine').values[1]).toBe(round2(50 / 6))
   })
 
   it('without a strict majority, the rules decide', () => {
@@ -271,6 +340,8 @@ describe('budget groups: membership', () => {
     expect(members(r, 'budget:2')).toEqual(['Cine', 'Conciertos', 'Salidas'])
     // Ropa and Compras by their transactions; the principal by its name.
     expect(members(r, 'budget:1')).toEqual(['Compras', 'Ropa'])
+    // Ropa only by votes (Compras is backed by its name).
+    expect(warn(r, 'memberByVotesOnly').map((w) => [w.category, w.budget])).toEqual([['Ropa', 'Compras']])
   })
 })
 
@@ -369,6 +440,22 @@ describe('budget groups: unavailable budgets and no regression', () => {
     expect(r.variable).toEqual(none.variable)
     expect(r.balance).toEqual(none.balance)
     expect(r.warnings.filter((w) => w.code !== 'budgetsUnavailable')).toEqual(none.warnings)
+  })
+
+  it('budgets that could not be loaded: a `budget` override is a plan-only row of its own; members go back to their averages', () => {
+    const r = run({ d: { budgetsUnavailable: true }, items: [budgetOv('compras-ov', 'Compras', 300)] })
+    const g = rowOf(r, 'budget-name:Compras')
+    expect(g.kind).toBe('budgetGroup')
+    expect(g.budget).toEqual({ id: '', name: 'Compras', autoType: null, rollover: null })
+    expect([g.plan, g.actual]).toEqual([300, 0])
+    expect(g.values).toEqual([300, 300, 300, 300, 300])
+    expect(g.children).toEqual([])
+    expect(rowOf(r, 'Ropa').values[1]).toBe(90)
+    expect(rowOf(r, 'Ropa').actual).toBe(149.3)
+    expect(warn(r, 'unknownBudget')).toEqual([])
+    expect(warn(r, 'budgetWithoutLimit')).toEqual([])
+    // The plan goes to the account of the category named like the budget.
+    expect(r.accountBalances.assignments.some((x) => x.kind === 'category' && x.key === 'Compras' && x.accountId === '5')).toBe(true)
   })
 
   for (const [name, mk] of Object.entries(regressionCases)) {

@@ -883,8 +883,14 @@ export type WarningCode =
   | 'memberOtherBudget'
   /** A `categoryOverride` on a category that belongs to a budget group (`itemId`, `category`, `budget`): ignored, override the group with `budget`. */
   | 'memberOverrideIgnored'
-  /** Firefly budgets, budget limits or rules could not be loaded: variable spending is projected by category only. */
+  /** Firefly budgets, budget limits or rules could not be loaded: no budget groups (each `budget` override is a row of its own, plan only; members projected by category). */
   | 'budgetsUnavailable'
+  /** A category has variable transactions with a budget in the history, but not a strict majority of all of them with at least 2 (`count` with `budget` of `total`): membership left to the rules and the configuration. */
+  | 'memberAmbiguous'
+  /** A category with a positive average belongs to a group only by the votes of its transactions (no rule set_budget nor budgetGroups entry backs it). */
+  | 'memberByVotesOnly'
+  /** Variable spending of the current month of `category` carries a budget that is not active (inactive or deleted; `budget` = its name): counted in the category's group, or loose; `count` = transactions. */
+  | 'inactiveBudget'
   /** A `categoryOverride` with `budget` names a budget that is not an active Firefly budget (`itemId`, `budget`): ignored. */
   | 'unknownBudget'
 
@@ -913,8 +919,10 @@ export interface Warning {
   category?: string
   /** Budget warnings: name of the budget concerned. */
   budget?: string
-  /** memberWithoutBudget / memberOtherBudget: number of transactions. */
+  /** memberWithoutBudget / memberOtherBudget / inactiveBudget / memberAmbiguous: number of transactions (with the budget). */
   count?: number
+  /** memberAmbiguous: variable transactions of the category in the history. */
+  total?: number
   /** cardDebtGrowing: payment date; shortBeforeIncome: day of the worst minimum (absent when it is a month's opening balance); insufficientFunds: first day of the run; expectedIncomeNotReceived: date of the occurrence. */
   date?: string
   message: string
@@ -946,7 +954,8 @@ export interface Row {
   /** `'budgetGroup'`: variable spending of a Firefly budget (its member categories are in `children`). Absent on every other row. */
   kind?: 'budgetGroup'
   /**
-   * Budget of a `budgetGroup` row. `autoType`: Firefly auto-budget type (null without auto-budget). `rollover`: only in a
+   * Budget of a `budgetGroup` row (`id` is '' for the plan-only row of a `budget` override while the budgets could not be loaded;
+   * that row's id is `budget-name:<name>`). `autoType`: Firefly auto-budget type (null without auto-budget). `rollover`: only in a
    * rollover budget with a limit this month, `limit − auto_budget_amount` (primary currency; informative, already in the plan).
    */
   budget?: { id: string; name: string; autoType: BudgetAutoType | null; rollover: number | null }
