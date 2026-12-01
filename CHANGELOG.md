@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.19.0
+
+Funcionalidad nueva (gasto variable agrupado por presupuesto de Firefly), así que sube la minor.
+
+- `loadProjectionData` lee `/budgets` (solo activos), `/budgets/{id}/limits?start=<inicio del mes en curso>&end=<fin del horizonte>` y `/rules`, y los expone en `ProjectionData.budgets` (`BudgetInput`: `id`, `name`, `active`, `autoType`, `autoAmount`, `autoPeriod`, `currency`, `limits`) y `budgetRules` (`BudgetRuleInput`: reglas con `set_budget` y `category_is`). Si alguna llamada falla, `budgetsUnavailable: true` y la proyección sigue sin grupos (aviso `budgetsUnavailable`). Cada movimiento con budget lleva `budgetId` y `budgetName` (los que no tienen budget no cambian de forma). Nuevos `mapBudget` y `mapBudgetRules` exportados.
+- Cada budget activo con categorías miembro es un grupo de gasto variable: fila `kind: 'budgetGroup'` (id `budget:<id>`, etiqueta = nombre del budget) con `budget: {id, name, autoType, rollover}` y `children` (una subfila por categoría con su `actual`; no suman en valores, plan, totales ni saldo).
+  - Pertenencia: mayoría estricta de los movimientos con budget; si no, reglas activas `set_budget` + `category_is`; luego el config nuevo `budgetGroups?: { [budget]: string[] }`; por último la categoría con el mismo nombre (si tiene movimientos), que es la principal.
+  - Plan: límite del mes; si no, `auto_budget_amount` (solo mensual); si no, 0. `rollover` (solo budgets rollover con límite en el mes en curso) = límite − importe automático, informativo.
+  - Real del mes en curso: gastos con el budget del grupo más los de miembros sin budget. Pendiente = máx(plan − real, 0); meses futuros = plan. Cuenta del flujo: la de la principal, o la del miembro con más gasto.
+- Las categorías miembro no se proyectan sueltas. `categoryOverride` admite `budget` en vez de `category` (exactamente uno) para sustituir el plan del grupo, con `schedule`, `from`/`to`, `accountId` y `accountSplits`, en Base y en escenarios.
+- Avisos nuevos (campos nuevos opcionales `category`, `budget`, `count`): `budgetWithoutLimit`, `budgetPeriodUnsupported`, `memberWithoutBudget`, `memberOtherBudget`, `memberOverrideIgnored`, `budgetsUnavailable`, `unknownBudget`.
+- Sin budgets, la salida es exactamente la de la 0.18.0 (fixtures en `test/fixtures/v0180`).
+
 ## 0.18.0
 
 Funcionalidad nueva (notas y recordatorios por escenario), así que sube la minor.

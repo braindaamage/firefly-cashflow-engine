@@ -91,6 +91,16 @@ Función pura y determinista. Todos los importes de salida en moneda primaria, r
 - Valor por mes: `mean` (mes en curso × remainingFraction). Categorías `subscriptionOnlyCategories`: 0.
 - `categoryOverride` (de `items` + escenario): en los meses `from..to` reemplaza el valor de esa categoría por `toPrimary(amount)` (mes en curso × remainingFraction). Vale para cualquier categoría, incluidas las de solo suscripciones y las excluidas (aparece como fila aunque no tenga historia). Celda marcada `manual`.
 
+### 3.3.1 Grupos por presupuesto de Firefly (v0.19.0)
+Firefly es la única fuente: el motor lee `GET /budgets` (activos), `GET /budgets/{id}/limits` (del inicio del mes en curso al fin del horizonte), `GET /rules` y el `budget_id`/`budget_name` de cada parte. Si algo falla: sin grupos y aviso `budgetsUnavailable`.
+- **Pertenencia** de una categoría (no excluida) a un budget activo, por orden: mayoría estricta de sus retiros variables con budget; si no la hay, reglas activas con acción `set_budget` y triggers `category_is`; luego el config `budgetGroups` (`{ "<budget>": ["<categoría>"] }`); por último la categoría con el mismo nombre que el budget, si tiene movimientos. Esa es la **principal**.
+- Cada budget con miembros (o con un override `budget`) es una fila `kind: 'budgetGroup'`, id `budget:<id>`, con `budget: {id, name, autoType, rollover}` y `children` (una subfila por miembro y por otra categoría que llevó ese budget, con su `actual`; no suman en valores, plan, totales ni saldo).
+- **Plan** del mes: `budget_limit` de ese mes (inicio y fin dentro del mes), si no `auto_budget_amount` (solo periodo mensual; otro periodo → aviso `budgetPeriodUnsupported`), si no 0 y aviso `budgetWithoutLimit`. Convertido con `toPrimary`. En el mes en curso de un budget `rollover` con límite, `rollover = límite − auto` (informativo, ya va en el plan).
+- **Real** del mes en curso (mismos filtros de gasto variable): los gastos con el budget del grupo, más los de categorías miembro sin budget (aviso `memberWithoutBudget` con `count`). Un gasto de un miembro con otro budget cuenta en ese otro (aviso `memberOtherBudget`). Pendiente = máx(plan − real, 0); meses futuros = plan.
+- Los miembros no se proyectan sueltos: un `categoryOverride` con `category` miembro se ignora (aviso `memberOverrideIgnored`). Un `categoryOverride` con `budget` (exactamente uno de `category`/`budget`) sustituye el plan en sus meses, con `schedule`, `accountId` y `accountSplits` igual que hoy. Si el budget no es un budget activo → aviso `unknownBudget`.
+- Cuenta del flujo: la de la principal (`categoryAccounts` o inferencia); sin principal, la del miembro con más gasto en la historia.
+- Las categorías que no pertenecen a ningún budget se comportan igual que en la 0.18.0.
+
 ### 3.4 Suscripciones
 - Solo `active`. Ocurrencias desde `startDate`, cada `(skip+1)` periodos de `repeatFreq` (`daily`, `weekly`, `monthly`, `quarterly` = 3 meses, `half-year` = 6, `yearly` = 12). En periodos mensuales o mayores se mantiene el día de `startDate`, ajustado al último día si el mes es más corto (31 → 30/28), sin arrastrar el ajuste.
 - Se proyectan las ocurrencias desde el 1.º del mes en curso y ≤ fin del horizonte: las del mes en curso ya vencidas y sin pago asignado cuentan en el mes en curso con aviso `overdueBill` (la fecha esperada de Firefly suele ir días antes del cargo real); las de meses anteriores nunca, y ≤ `endDate` si existe (**Firefly no corta en end_date**: `BillDateCalculator::getPayDates` no la recibe). `extensionDate` no corta.
@@ -137,7 +147,7 @@ Movimientos con `journalId` vacío no se usan en `possiblyPaid` ni en `usedJourn
 {
   months: string[], currency: {code, decimalPlaces},
   income:   { total: number[], rows: Row[] },        // una fila por item de ingreso
-  variable: { total: number[], rows: Row[] },        // una por categoría (orden por media desc)
+  variable: { total: number[], rows: Row[] },        // una por categoría (orden por media desc) o por grupo de presupuesto (kind 'budgetGroup', por plan)
   bills:    { total: number[], rows: Row[] },        // una por suscripción con algún importe
   payments: { total: number[], rows: Row[] },        // una por serie (o por item sin serie), etiqueta = descripción común / series.id
   outflow: number[], net: number[], balance: number[], startingBalance: number,
