@@ -168,7 +168,16 @@ export const CategoryOverrideItemSchema = z.object({
     ...commonFields,
     kind: z.literal('categoryOverride'),
     status: z.enum(['estimated', 'fixed']),
-    category: z.string().min(1),
+    category: z
+        .string()
+        .min(1)
+        .optional()
+        .describe('Category whose monthly amount this item replaces. Exactly one of `category` or `budget`. A category that belongs to a Firefly budget group is not projected on its own: an override on it is ignored (warning memberOverrideIgnored); override the group with `budget` instead'),
+    budget: z
+        .string()
+        .min(1)
+        .optional()
+        .describe("Name of a Firefly budget (budget group of variable spending): replaces the group's plan from Firefly (budget limit or auto-budget amount) in the months it covers. Exactly one of `category` or `budget`; schedule, from/to, accountId and accountSplits work as with `category`"),
     from: MonthSchema.describe('First month (YYYY-MM) the override applies to'),
     to: MonthSchema.optional().describe('Last month (YYYY-MM, inclusive). If omitted the override applies ONLY to the month in `from`; for "from then on" set a far month such as 2030-12'),
     amount: finite.nonnegative(),
@@ -297,6 +306,9 @@ function refineItem(item, ctx) {
             }
             break;
         case 'categoryOverride':
+            if ((item.category === undefined) === (item.budget === undefined)) {
+                issue('exactly one of category or budget is required', [item.category === undefined ? 'category' : 'budget']);
+            }
             if (item.to !== undefined && item.to < item.from)
                 issue('to must be ≥ from', ['to']);
             if (item.schedule) {
@@ -493,6 +505,22 @@ function validEntries(m) {
             out[k] = v;
     return out;
 }
+const BUDGET_GROUPS_DESCRIPTION = 'Manual fallback of the budget groups of variable spending: { "<Firefly budget name>": ["<category>", …] }. Only used for categories ' +
+    'whose budget cannot be deduced from Firefly (majority of their transactions with a budget, then active rules with set_budget and category_is)';
+/** Keeps the valid entries of a stored `budgetGroups` (one bad entry does not drop the map); empty → undefined. */
+function validBudgetGroups(m) {
+    if (!m)
+        return undefined;
+    const out = {};
+    for (const [k, v] of Object.entries(m)) {
+        if (!k || !Array.isArray(v))
+            continue;
+        const cats = v.filter((x) => typeof x === 'string' && x.length > 0);
+        if (cats.length > 0)
+            out[k] = cats;
+    }
+    return Object.keys(out).length > 0 ? out : undefined;
+}
 /** Strict configuration schema (used when writing). */
 export const CashflowConfigSchema = z.object({
     version: z.literal(1),
@@ -513,6 +541,10 @@ export const CashflowConfigSchema = z.object({
         .default(5)
         .describe('Calendar days an overdue, not received occurrence of a repeating income still counts as pending (0 = no grace)'),
     accounts: AccountsConfigSchema.default(() => defaultAccountsConfig()),
+    budgetGroups: z
+        .record(z.string().min(1), z.array(z.string().min(1)))
+        .optional()
+        .describe(BUDGET_GROUPS_DESCRIPTION),
 });
 /**
  * Tolerant `accounts` schema: each field falls back on its own and invalid
@@ -591,6 +623,11 @@ export const CashflowConfigReadSchema = z
     rangeMode: RangeModeSchema.catch(DEFAULT_CONFIG.rangeMode),
     incomeGraceDays: z.number().int().min(0).max(31).catch(DEFAULT_CONFIG.incomeGraceDays),
     accounts: AccountsConfigReadSchema,
+    budgetGroups: z.record(z.unknown()).optional().catch(undefined).transform(validBudgetGroups),
+})
+    .transform((c) => {
+    const { budgetGroups, ...rest } = c;
+    return budgetGroups ? { ...rest, budgetGroups } : rest;
 })
     .catch(() => defaultConfig());
 /** Parses a stored configuration tolerantly (never throws). */

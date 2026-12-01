@@ -391,7 +391,8 @@ export type AccountSplit = z.infer<typeof AccountSplitSchema>;
 export declare const CategoryOverrideItemSchema: z.ZodObject<{
     kind: z.ZodLiteral<"categoryOverride">;
     status: z.ZodEnum<["estimated", "fixed"]>;
-    category: z.ZodString;
+    category: z.ZodOptional<z.ZodString>;
+    budget: z.ZodOptional<z.ZodString>;
     from: z.ZodEffects<z.ZodString, string, string>;
     to: z.ZodOptional<z.ZodEffects<z.ZodString, string, string>>;
     amount: z.ZodNumber;
@@ -439,11 +440,11 @@ export declare const CategoryOverrideItemSchema: z.ZodObject<{
     amount: number;
     kind: "categoryOverride";
     currency: string;
-    category: string;
     id: string;
     from: string;
     accountId?: string | undefined;
     description?: string | undefined;
+    category?: string | undefined;
     notes?: string | undefined;
     createdAt?: string | undefined;
     updatedAt?: string | undefined;
@@ -453,6 +454,7 @@ export declare const CategoryOverrideItemSchema: z.ZodObject<{
         from: string;
         to?: string | undefined;
     }[] | undefined;
+    budget?: string | undefined;
     accountSplits?: {
         accountId: string;
         amount: number;
@@ -465,11 +467,11 @@ export declare const CategoryOverrideItemSchema: z.ZodObject<{
     amount: number;
     kind: "categoryOverride";
     currency: string;
-    category: string;
     id: string;
     from: string;
     accountId?: string | undefined;
     description?: string | undefined;
+    category?: string | undefined;
     notes?: string | undefined;
     createdAt?: string | undefined;
     updatedAt?: string | undefined;
@@ -479,6 +481,7 @@ export declare const CategoryOverrideItemSchema: z.ZodObject<{
         from: string;
         to?: string | undefined;
     }[] | undefined;
+    budget?: string | undefined;
     accountSplits?: {
         accountId: string;
         amount: number;
@@ -889,7 +892,8 @@ export declare const ItemSchema: z.ZodEffects<z.ZodDiscriminatedUnion<"kind", [z
 }>, z.ZodObject<{
     kind: z.ZodLiteral<"categoryOverride">;
     status: z.ZodEnum<["estimated", "fixed"]>;
-    category: z.ZodString;
+    category: z.ZodOptional<z.ZodString>;
+    budget: z.ZodOptional<z.ZodString>;
     from: z.ZodEffects<z.ZodString, string, string>;
     to: z.ZodOptional<z.ZodEffects<z.ZodString, string, string>>;
     amount: z.ZodNumber;
@@ -937,11 +941,11 @@ export declare const ItemSchema: z.ZodEffects<z.ZodDiscriminatedUnion<"kind", [z
     amount: number;
     kind: "categoryOverride";
     currency: string;
-    category: string;
     id: string;
     from: string;
     accountId?: string | undefined;
     description?: string | undefined;
+    category?: string | undefined;
     notes?: string | undefined;
     createdAt?: string | undefined;
     updatedAt?: string | undefined;
@@ -951,6 +955,7 @@ export declare const ItemSchema: z.ZodEffects<z.ZodDiscriminatedUnion<"kind", [z
         from: string;
         to?: string | undefined;
     }[] | undefined;
+    budget?: string | undefined;
     accountSplits?: {
         accountId: string;
         amount: number;
@@ -963,11 +968,11 @@ export declare const ItemSchema: z.ZodEffects<z.ZodDiscriminatedUnion<"kind", [z
     amount: number;
     kind: "categoryOverride";
     currency: string;
-    category: string;
     id: string;
     from: string;
     accountId?: string | undefined;
     description?: string | undefined;
+    category?: string | undefined;
     notes?: string | undefined;
     createdAt?: string | undefined;
     updatedAt?: string | undefined;
@@ -977,6 +982,7 @@ export declare const ItemSchema: z.ZodEffects<z.ZodDiscriminatedUnion<"kind", [z
         from: string;
         to?: string | undefined;
     }[] | undefined;
+    budget?: string | undefined;
     accountSplits?: {
         accountId: string;
         amount: number;
@@ -1216,11 +1222,11 @@ export declare const ItemSchema: z.ZodEffects<z.ZodDiscriminatedUnion<"kind", [z
     amount: number;
     kind: "categoryOverride";
     currency: string;
-    category: string;
     id: string;
     from: string;
     accountId?: string | undefined;
     description?: string | undefined;
+    category?: string | undefined;
     notes?: string | undefined;
     createdAt?: string | undefined;
     updatedAt?: string | undefined;
@@ -1230,6 +1236,7 @@ export declare const ItemSchema: z.ZodEffects<z.ZodDiscriminatedUnion<"kind", [z
         from: string;
         to?: string | undefined;
     }[] | undefined;
+    budget?: string | undefined;
     accountSplits?: {
         accountId: string;
         amount: number;
@@ -1341,11 +1348,11 @@ export declare const ItemSchema: z.ZodEffects<z.ZodDiscriminatedUnion<"kind", [z
     amount: number;
     kind: "categoryOverride";
     currency: string;
-    category: string;
     id: string;
     from: string;
     accountId?: string | undefined;
     description?: string | undefined;
+    category?: string | undefined;
     notes?: string | undefined;
     createdAt?: string | undefined;
     updatedAt?: string | undefined;
@@ -1355,6 +1362,7 @@ export declare const ItemSchema: z.ZodEffects<z.ZodDiscriminatedUnion<"kind", [z
         from: string;
         to?: string | undefined;
     }[] | undefined;
+    budget?: string | undefined;
     accountSplits?: {
         accountId: string;
         amount: number;
@@ -1634,7 +1642,8 @@ export declare const ItemsDocSchema: z.ZodEffects<z.ZodObject<{
     }>, z.ZodObject<{
         kind: z.ZodLiteral<"categoryOverride">;
         status: z.ZodEnum<["estimated", "fixed"]>;
-        category: z.ZodString;
+        category: z.ZodOptional<z.ZodString>;
+        budget: z.ZodOptional<z.ZodString>;
         from: z.ZodEffects<z.ZodString, string, string>;
         to: z.ZodOptional<z.ZodEffects<z.ZodString, string, string>>;
         amount: z.ZodNumber;
@@ -1682,11 +1691,11 @@ export declare const ItemsDocSchema: z.ZodEffects<z.ZodObject<{
         amount: number;
         kind: "categoryOverride";
         currency: string;
-        category: string;
         id: string;
         from: string;
         accountId?: string | undefined;
         description?: string | undefined;
+        category?: string | undefined;
         notes?: string | undefined;
         createdAt?: string | undefined;
         updatedAt?: string | undefined;
@@ -1696,6 +1705,7 @@ export declare const ItemsDocSchema: z.ZodEffects<z.ZodObject<{
             from: string;
             to?: string | undefined;
         }[] | undefined;
+        budget?: string | undefined;
         accountSplits?: {
             accountId: string;
             amount: number;
@@ -1708,11 +1718,11 @@ export declare const ItemsDocSchema: z.ZodEffects<z.ZodObject<{
         amount: number;
         kind: "categoryOverride";
         currency: string;
-        category: string;
         id: string;
         from: string;
         accountId?: string | undefined;
         description?: string | undefined;
+        category?: string | undefined;
         notes?: string | undefined;
         createdAt?: string | undefined;
         updatedAt?: string | undefined;
@@ -1722,6 +1732,7 @@ export declare const ItemsDocSchema: z.ZodEffects<z.ZodObject<{
             from: string;
             to?: string | undefined;
         }[] | undefined;
+        budget?: string | undefined;
         accountSplits?: {
             accountId: string;
             amount: number;
@@ -1961,11 +1972,11 @@ export declare const ItemsDocSchema: z.ZodEffects<z.ZodObject<{
         amount: number;
         kind: "categoryOverride";
         currency: string;
-        category: string;
         id: string;
         from: string;
         accountId?: string | undefined;
         description?: string | undefined;
+        category?: string | undefined;
         notes?: string | undefined;
         createdAt?: string | undefined;
         updatedAt?: string | undefined;
@@ -1975,6 +1986,7 @@ export declare const ItemsDocSchema: z.ZodEffects<z.ZodObject<{
             from: string;
             to?: string | undefined;
         }[] | undefined;
+        budget?: string | undefined;
         accountSplits?: {
             accountId: string;
             amount: number;
@@ -2086,11 +2098,11 @@ export declare const ItemsDocSchema: z.ZodEffects<z.ZodObject<{
         amount: number;
         kind: "categoryOverride";
         currency: string;
-        category: string;
         id: string;
         from: string;
         accountId?: string | undefined;
         description?: string | undefined;
+        category?: string | undefined;
         notes?: string | undefined;
         createdAt?: string | undefined;
         updatedAt?: string | undefined;
@@ -2100,6 +2112,7 @@ export declare const ItemsDocSchema: z.ZodEffects<z.ZodObject<{
             from: string;
             to?: string | undefined;
         }[] | undefined;
+        budget?: string | undefined;
         accountSplits?: {
             accountId: string;
             amount: number;
@@ -2216,11 +2229,11 @@ export declare const ItemsDocSchema: z.ZodEffects<z.ZodObject<{
         amount: number;
         kind: "categoryOverride";
         currency: string;
-        category: string;
         id: string;
         from: string;
         accountId?: string | undefined;
         description?: string | undefined;
+        category?: string | undefined;
         notes?: string | undefined;
         createdAt?: string | undefined;
         updatedAt?: string | undefined;
@@ -2230,6 +2243,7 @@ export declare const ItemsDocSchema: z.ZodEffects<z.ZodObject<{
             from: string;
             to?: string | undefined;
         }[] | undefined;
+        budget?: string | undefined;
         accountSplits?: {
             accountId: string;
             amount: number;
@@ -2345,11 +2359,11 @@ export declare const ItemsDocSchema: z.ZodEffects<z.ZodObject<{
         amount: number;
         kind: "categoryOverride";
         currency: string;
-        category: string;
         id: string;
         from: string;
         accountId?: string | undefined;
         description?: string | undefined;
+        category?: string | undefined;
         notes?: string | undefined;
         createdAt?: string | undefined;
         updatedAt?: string | undefined;
@@ -2359,6 +2373,7 @@ export declare const ItemsDocSchema: z.ZodEffects<z.ZodObject<{
             from: string;
             to?: string | undefined;
         }[] | undefined;
+        budget?: string | undefined;
         accountSplits?: {
             accountId: string;
             amount: number;
@@ -2476,11 +2491,11 @@ export declare const ItemsDocSchema: z.ZodEffects<z.ZodObject<{
         amount: number;
         kind: "categoryOverride";
         currency: string;
-        category: string;
         id: string;
         from: string;
         accountId?: string | undefined;
         description?: string | undefined;
+        category?: string | undefined;
         notes?: string | undefined;
         createdAt?: string | undefined;
         updatedAt?: string | undefined;
@@ -2490,6 +2505,7 @@ export declare const ItemsDocSchema: z.ZodEffects<z.ZodObject<{
             from: string;
             to?: string | undefined;
         }[] | undefined;
+        budget?: string | undefined;
         accountSplits?: {
             accountId: string;
             amount: number;
@@ -2605,11 +2621,11 @@ export declare const ItemsDocSchema: z.ZodEffects<z.ZodObject<{
         amount: number;
         kind: "categoryOverride";
         currency: string;
-        category: string;
         id: string;
         from: string;
         accountId?: string | undefined;
         description?: string | undefined;
+        category?: string | undefined;
         notes?: string | undefined;
         createdAt?: string | undefined;
         updatedAt?: string | undefined;
@@ -2619,6 +2635,7 @@ export declare const ItemsDocSchema: z.ZodEffects<z.ZodObject<{
             from: string;
             to?: string | undefined;
         }[] | undefined;
+        budget?: string | undefined;
         accountSplits?: {
             accountId: string;
             amount: number;
@@ -3390,6 +3407,7 @@ export declare const CashflowConfigSchema: z.ZodObject<{
         surplusMinBalance?: unknown;
         prefundAccountIds?: unknown;
     }>>;
+    budgetGroups: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodArray<z.ZodString, "many">>>;
 }, "strip", z.ZodTypeAny, {
     version: 1;
     horizonMonths: number;
@@ -3446,6 +3464,7 @@ export declare const CashflowConfigSchema: z.ZodObject<{
         surplusMinBalance?: unknown;
         prefundAccountIds?: unknown;
     };
+    budgetGroups?: Record<string, string[]> | undefined;
 }, {
     version: 1;
     horizonMonths: number;
@@ -3502,13 +3521,14 @@ export declare const CashflowConfigSchema: z.ZodObject<{
         surplusMinBalance?: unknown;
         prefundAccountIds?: unknown;
     } | undefined;
+    budgetGroups?: Record<string, string[]> | undefined;
 }>;
 export type CashflowConfig = z.infer<typeof CashflowConfigSchema>;
 /**
  * Tolerant configuration schema (used when reading): missing or invalid
  * fields fall back to their default value.
  */
-export declare const CashflowConfigReadSchema: z.ZodCatch<z.ZodObject<{
+export declare const CashflowConfigReadSchema: z.ZodCatch<z.ZodEffects<z.ZodObject<{
     version: z.ZodCatch<z.ZodLiteral<1>>;
     horizonMonths: z.ZodCatch<z.ZodNumber>;
     historyMonths: z.ZodCatch<z.ZodNumber>;
@@ -3684,6 +3704,7 @@ export declare const CashflowConfigReadSchema: z.ZodCatch<z.ZodObject<{
         surplusMinBalance?: unknown;
         prefundAccountIds?: unknown;
     }>>;
+    budgetGroups: z.ZodEffects<z.ZodCatch<z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodUnknown>>>, Record<string, string[]> | undefined, unknown>;
 }, "strip", z.ZodTypeAny, {
     version: 1;
     horizonMonths: number;
@@ -3740,6 +3761,7 @@ export declare const CashflowConfigReadSchema: z.ZodCatch<z.ZodObject<{
         surplusMinBalance?: unknown;
         prefundAccountIds?: unknown;
     };
+    budgetGroups?: Record<string, string[]> | undefined;
 }, {
     version?: unknown;
     horizonMonths?: unknown;
@@ -3753,6 +3775,78 @@ export declare const CashflowConfigReadSchema: z.ZodCatch<z.ZodObject<{
     rangeMode?: unknown;
     incomeGraceDays?: unknown;
     accounts?: unknown;
+    budgetGroups?: unknown;
+}>, {
+    version: 1;
+    horizonMonths: number;
+    historyMonths: number;
+    excludedCategories: string[];
+    subscriptionOnlyCategories: string[];
+    excludedAccountIds: string[];
+    holidays: string[];
+    debtLinks: {
+        liabilityId: string;
+        billId: string;
+    }[];
+    fxOverrides: Record<string, number>;
+    rangeMode: "mid" | "min" | "max";
+    incomeGraceDays: number;
+    accounts: {
+        cards: {
+            accountId: string;
+            cutDay: number;
+            payDay: number;
+            fromAccountId: string;
+            rule: "statement" | "fixed";
+            fixedAmount?: number | undefined;
+            paymentOverrides?: {
+                month: string;
+                amount: number;
+            }[] | undefined;
+            installmentFees?: {
+                purchase?: {
+                    count: number;
+                    pct: number;
+                    minFee?: number | undefined;
+                }[] | undefined;
+                cash?: {
+                    count: number;
+                    pct: number;
+                    minFee?: number | undefined;
+                }[] | undefined;
+            } | undefined;
+        }[];
+        incomeAccountId?: string | undefined;
+        fundAccountId?: string | undefined;
+        surplusAccountId?: string | undefined;
+        fundedVia?: Record<string, string> | undefined;
+        defaultAccountId?: string | undefined;
+        nonSpendingAccountIds?: string[] | undefined;
+        categoryAccounts?: Record<string, string> | undefined;
+        billAccounts?: Record<string, string> | undefined;
+        operatingAccountIds?: unknown;
+        topUpSources?: unknown;
+        topUpSourcesByAccount?: unknown;
+        incomeBuffer?: unknown;
+        surplusDay?: unknown;
+        surplusMinBalance?: unknown;
+        prefundAccountIds?: unknown;
+    };
+    budgetGroups?: Record<string, string[]> | undefined;
+}, {
+    version?: unknown;
+    horizonMonths?: unknown;
+    historyMonths?: unknown;
+    excludedCategories?: unknown;
+    subscriptionOnlyCategories?: unknown;
+    excludedAccountIds?: unknown;
+    holidays?: unknown;
+    debtLinks?: unknown;
+    fxOverrides?: unknown;
+    rangeMode?: unknown;
+    incomeGraceDays?: unknown;
+    accounts?: unknown;
+    budgetGroups?: unknown;
 }>>;
 /** Parses a stored configuration tolerantly (never throws). */
 export declare function parseConfig(raw: unknown): CashflowConfig;
@@ -3803,6 +3897,39 @@ export interface HistoryTransaction {
     destinationId: string | null;
     destinationType: string | null;
     description: string;
+    /** Firefly budget of the split (only present when it has one). */
+    budgetId?: string | null;
+    budgetName?: string | null;
+}
+/** A Firefly budget limit (`/budgets/{id}/limits`). Dates `YYYY-MM-DD`. */
+export interface BudgetLimitInput {
+    start: string;
+    end: string;
+    amount: number;
+    currency: string;
+}
+export type BudgetAutoType = 'reset' | 'rollover' | 'adjusted';
+/** An active Firefly budget with its limits from the start of the current month to the end of the horizon. */
+export interface BudgetInput {
+    id: string;
+    name: string;
+    active: boolean;
+    autoType: BudgetAutoType | null;
+    autoAmount: number | null;
+    /** `monthly`, `weekly`, `quarterly`, … (only `monthly` is supported). */
+    autoPeriod: string | null;
+    /** Currency of the auto-budget amount (the primary one when the budget has none). */
+    currency: string;
+    limits: BudgetLimitInput[];
+}
+/** A Firefly rule reduced to what the budget groups need: `category_is` triggers and the budget of its `set_budget` action. */
+export interface BudgetRuleInput {
+    id: string;
+    active: boolean;
+    /** Name of the budget set by the rule's active `set_budget` action. */
+    budgetName: string;
+    /** Values of the rule's active, non-prohibited `category_is` triggers. */
+    categories: string[];
 }
 /** A transfer of the current month (from the first day of the month up to today). */
 export interface CurrentMonthTransfer {
@@ -3841,6 +3968,12 @@ export interface ProjectionData {
         from: string;
         to: string;
     };
+    /** Firefly budgets (default none: no budget groups). */
+    budgets?: BudgetInput[];
+    /** Firefly rules with a `set_budget` action and `category_is` triggers (budget membership of categories without budgeted transactions). */
+    budgetRules?: BudgetRuleInput[];
+    /** The budgets, their limits or the rules could not be loaded: no budget groups and warning `budgetsUnavailable`. */
+    budgetsUnavailable?: boolean;
 }
 export type WarningCode = 'overdue' | 'overdueIncome' | 'possiblyPaid' | 'negativeBalance' | 'negativeBalanceAtMax' | 'noIncome' | 'noHistory' | 'missingRate' | 'unknownBill' | 'unknownAccount' | 'invalidBill' | 'staleRate' | 'overdueBill'
 /** @deprecated Not emitted since 0.6.0 (kept so consumers compile). */
@@ -3862,7 +3995,21 @@ export type WarningCode = 'overdue' | 'overdueIncome' | 'possiblyPaid' | 'negati
 /** A repeating income occurrence is overdue and not received (no linked deposit) but still within `incomeGraceDays`: it keeps counting as pending today. */
  | 'expectedIncomeNotReceived'
 /** A reminder points (`itemId`) to an item that is not among the resolved items or is not a payment: it is not shown. */
- | 'reminderItemMissing';
+ | 'reminderItemMissing'
+/** A budget group has neither a budget limit nor a monthly auto-budget in `month` (first such month): its plan is 0. */
+ | 'budgetWithoutLimit'
+/** A budget's auto-budget period is not monthly: treated as having no auto-budget. */
+ | 'budgetPeriodUnsupported'
+/** Variable spending of the current month in a member category (`category`) without any budget: counted in the group (`budget`); `count` = transactions. */
+ | 'memberWithoutBudget'
+/** Variable spending of the current month in a member category (`category`) with another budget: counted in that budget (`budget`); `count` = transactions. */
+ | 'memberOtherBudget'
+/** A `categoryOverride` on a category that belongs to a budget group (`itemId`, `category`, `budget`): ignored, override the group with `budget`. */
+ | 'memberOverrideIgnored'
+/** Firefly budgets, budget limits or rules could not be loaded: variable spending is projected by category only. */
+ | 'budgetsUnavailable'
+/** A `categoryOverride` with `budget` names a budget that is not an active Firefly budget (`itemId`, `budget`): ignored. */
+ | 'unknownBudget';
 /** @deprecated Cause of the old `overdraft` warnings; not emitted since 0.6.0. */
 export type WarningCause = 'insufficientFunds' | 'notOperating' | 'noIncomeAccount';
 export interface Warning {
@@ -3883,6 +4030,12 @@ export interface Warning {
     amount?: number;
     /** cardDebtGrowing / invalidAccountsConfig: account concerned; insufficientFunds: the most short account on the first day. */
     accountId?: string;
+    /** Budget warnings: category concerned. */
+    category?: string;
+    /** Budget warnings: name of the budget concerned. */
+    budget?: string;
+    /** memberWithoutBudget / memberOtherBudget: number of transactions. */
+    count?: number;
     /** cardDebtGrowing: payment date; shortBeforeIncome: day of the worst minimum (absent when it is a month's opening balance); insufficientFunds: first day of the run; expectedIncomeNotReceived: date of the occurrence. */
     date?: string;
     message: string;
@@ -3912,6 +4065,23 @@ export interface Row {
     actual?: number;
     /** Only on `other-outflows` and `other-income`: the transactions behind `actual`, grouped by category (sum of `actual` = row `actual`). */
     breakdown?: RowBreakdownCategory[];
+    /** `'budgetGroup'`: variable spending of a Firefly budget (its member categories are in `children`). Absent on every other row. */
+    kind?: 'budgetGroup';
+    /**
+     * Budget of a `budgetGroup` row. `autoType`: Firefly auto-budget type (null without auto-budget). `rollover`: only in a
+     * rollover budget with a limit this month, `limit − auto_budget_amount` (primary currency; informative, already in the plan).
+     */
+    budget?: {
+        id: string;
+        name: string;
+        autoType: BudgetAutoType | null;
+        rollover: number | null;
+    };
+    /**
+     * `budgetGroup` rows: one row per member category (and per other category whose spending carried this budget), with its
+     * `actual` of the current month. They add nothing to `values`, `plan`, the section totals or the balance (all already in the group row).
+     */
+    children?: Row[];
 }
 export interface RowBreakdownTransaction {
     journalId: string;

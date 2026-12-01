@@ -1,4 +1,4 @@
-import type { AccountInput, BillInput, CashflowConfig, CurrentMonthTransfer, HistoryTransaction, Item, ItemsDoc, ProjectionData } from './schemas.js';
+import type { AccountInput, BillInput, BudgetInput, BudgetRuleInput, CashflowConfig, CurrentMonthTransfer, HistoryTransaction, Item, ItemsDoc, ProjectionData } from './schemas.js';
 /** Minimal response shape used by the engine (compatible with the WHATWG `Response`). */
 export interface FetchResponseLike {
     ok: boolean;
@@ -104,6 +104,8 @@ interface SplitRaw {
     pc_amount?: string | null;
     description?: string | null;
     category_name?: string | null;
+    budget_id?: string | number | null;
+    budget_name?: string | null;
     bill_id?: string | number | null;
     source_id?: string | number | null;
     source_type?: string | null;
@@ -113,10 +115,43 @@ interface SplitRaw {
 type TransactionGroupRaw = Resource<{
     transactions?: SplitRaw[];
 }>;
+type BudgetRaw = Resource<{
+    name: string;
+    active?: boolean;
+    auto_budget_type?: string | null;
+    auto_budget_amount?: string | number | null;
+    auto_budget_period?: string | null;
+    currency_code?: string | null;
+}>;
+type BudgetLimitRaw = Resource<{
+    start: string;
+    end: string;
+    amount: string | number;
+    currency_code?: string | null;
+}>;
+interface RuleTriggerRaw {
+    type: string;
+    value?: string | null;
+    active?: boolean;
+    prohibited?: boolean;
+}
+interface RuleActionRaw {
+    type: string;
+    value?: string | null;
+    active?: boolean;
+}
+type RuleRaw = Resource<{
+    active?: boolean;
+    triggers?: RuleTriggerRaw[];
+    actions?: RuleActionRaw[];
+}>;
 export declare function mapAccount(raw: AccountRaw, type: 'asset' | 'liabilities', primary: string): AccountInput;
 export declare function mapBill(raw: BillRaw, primary: string): BillInput;
 /** Flattens the splits of transaction groups into history transactions. */
 export declare function flattenTransactions(groups: TransactionGroupRaw[], primary: string): HistoryTransaction[];
+export declare function mapBudget(raw: BudgetRaw, limits: BudgetLimitRaw[], primary: string): BudgetInput;
+/** Rules with an active `set_budget` action and active, non-prohibited `category_is` triggers (others are dropped). */
+export declare function mapBudgetRules(raws: RuleRaw[]): BudgetRuleInput[];
 /** Flattens the splits of transaction groups into transfers (other split types are ignored). */
 export declare function flattenTransfers(groups: TransactionGroupRaw[], primary: string): CurrentMonthTransfer[];
 export interface LoadOptions {

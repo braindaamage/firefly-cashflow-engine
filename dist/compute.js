@@ -220,6 +220,68 @@ function finalizeRow(row) {
     out.actual = round2(row.actual);
     if (row.breakdown)
         out.breakdown = buildBreakdown(row.breakdown, out.actual);
+    if (row.group) {
+        out.kind = 'budgetGroup';
+        out.budget = { ...row.group.budget };
+        out.children = row.group.children.map(finalizeRow);
+    }
+    return out;
+}
+/**
+ * Budget of each category (category → budget id), for the active budgets: the budget most of its variable
+ * withdrawals carry (strict majority among the ones with an active budget); otherwise the active rules with
+ * `set_budget` and `category_is`; then `config.budgetGroups`; finally the budget with the same name (if the category has transactions).
+ * Excluded categories never belong to a budget.
+ */
+function budgetMembership(data, config, active) {
+    const out = new Map();
+    if (active.length === 0)
+        return out;
+    const byId = new Map(active.map((b) => [b.id, b]));
+    const byName = new Map();
+    for (const b of active)
+        if (!byName.has(b.name))
+            byName.set(b.name, b);
+    const excluded = new Set(config.excludedCategories);
+    // 1. Majority of the transactions with a budget.
+    const counts = new Map();
+    for (const tx of data.transactions) {
+        if (tx.type !== 'withdrawal' || tx.billId || !tx.budgetId || !byId.has(tx.budgetId))
+            continue;
+        if (tx.destinationType && DEBT_ACCOUNT_TYPES.includes(tx.destinationType))
+            continue;
+        const cat = tx.category ?? UNCATEGORIZED;
+        const m = counts.get(cat) ?? new Map();
+        m.set(tx.budgetId, (m.get(tx.budgetId) ?? 0) + 1);
+        counts.set(cat, m);
+    }
+    for (const [cat, m] of counts) {
+        const total = sum([...m.values()]);
+        for (const [id, c] of m)
+            if (c * 2 > total)
+                out.set(cat, id);
+    }
+    // 2. Rules, 3. configuration, 4. same name: only for categories still without a budget.
+    const fallback = (cat, b) => {
+        if (b && !out.has(cat))
+            out.set(cat, b.id);
+    };
+    for (const r of data.budgetRules ?? []) {
+        if (!r.active)
+            continue;
+        for (const cat of r.categories)
+            fallback(cat, byName.get(r.budgetName));
+    }
+    for (const [name, cats] of Object.entries(config.budgetGroups ?? {}))
+        for (const cat of cats)
+            fallback(cat, byName.get(name));
+    // The category named like the budget (its principal), only when it is a real category with transactions.
+    const seen = new Set(data.transactions.map((tx) => tx.category ?? UNCATEGORIZED));
+    for (const b of active)
+        if (seen.has(b.name))
+            fallback(b.name, b);
+    for (const cat of excluded)
+        out.delete(cat);
     return out;
 }
 function rowTotals(rows, n) {
@@ -403,9 +465,76 @@ function runCore(today, data, config, items, horizonMonths, mode) {
     }));
     rawStats.sort((a, b) => b.mean - a.mean || a.category.localeCompare(b.category));
     const meanOf = new Map(rawStats.map((s) => [s.category, s.mean]));
+    // ── Budget groups ──
+    if (data.budgetsUnavailable) {
+        warnings.push({ code: 'budgetsUnavailable', message: 'Firefly budgets, budget limits or rules could not be loaded: variable spending is projected by category only' });
+    }
+    const activeBudgets = data.budgetsUnavailable ? [] : (data.budgets ?? []).filter((b) => b.active);
+    const budgetByName = new Map();
+    for (const b of activeBudgets)
+        if (!budgetByName.has(b.name))
+            budgetByName.set(b.name, b);
+    const membership = budgetMembership(data, config, activeBudgets);
+    const groupById = new Map();
+    const groupFor = (b) => {
+        let g = groupById.get(b.id);
+        if (!g) {
+            g = { budget: b, members: [], actual: 0, childActual: new Map() };
+            groupById.set(b.id, g);
+        }
+        return g;
+    };
+    const memberGroup = new Map();
+    for (const b of activeBudgets) {
+        for (const [cat, id] of membership)
+            if (id === b.id) {
+                const g = groupFor(b);
+                g.members.push(cat);
+                memberGroup.set(cat, g);
+            }
+    }
+    // Overrides of a whole budget group (`budget`), winner per month like the category ones.
+    const budgetOverrideAt = new Map();
+    const categoryOverrides = [];
+    for (const o of overrides) {
+        if (o.budget !== undefined) {
+            const b = budgetByName.get(o.budget);
+            if (!b) {
+                warnings.push({ code: 'unknownBudget', itemId: o.id, budget: o.budget, message: `categoryOverride ${o.id} refers to budget "${o.budget}", which is not an active Firefly budget: ignored` });
+                continue;
+            }
+            groupFor(b);
+            const slots = budgetOverrideAt.get(b.id) ?? new Array(n).fill(undefined);
+            budgetOverrideAt.set(b.id, slots);
+            const to = o.to ?? o.from;
+            for (let i = 0; i < n; i++) {
+                const m = months[i];
+                if (m < o.from || m > to)
+                    continue;
+                const cur = slots[i];
+                if (!cur || o.from >= cur.from)
+                    slots[i] = o;
+            }
+            continue;
+        }
+        if (o.category === undefined)
+            continue;
+        const g = memberGroup.get(o.category);
+        if (g) {
+            warnings.push({
+                code: 'memberOverrideIgnored',
+                itemId: o.id,
+                category: o.category,
+                budget: g.budget.name,
+                message: `categoryOverride ${o.id} on ${o.category} is ignored: the category belongs to budget ${g.budget.name} (override the budget with \`budget\` instead)`,
+            });
+            continue;
+        }
+        categoryOverrides.push(o);
+    }
     // Override winner per category and month: latest `from`, ties → later in the list.
     const overrideAt = new Map();
-    for (const o of overrides) {
+    for (const o of categoryOverrides) {
         const slots = overrideAt.get(o.category) ?? new Array(n).fill(undefined);
         overrideAt.set(o.category, slots);
         const to = o.to ?? o.from;
@@ -419,7 +548,10 @@ function runCore(today, data, config, items, horizonMonths, mode) {
         }
     }
     // Actual of the current month: same filter as history; excluded categories go to "other outflows".
+    // A transaction with the budget of a group counts in that group; one of a member category without budget, in the member's group.
     const variableActual = new Map();
+    const withoutBudget = new Map();
+    const otherBudget = new Map();
     for (const tx of curTx) {
         if (tx.type !== 'withdrawal' || tx.billId)
             continue;
@@ -433,18 +565,57 @@ function runCore(today, data, config, items, horizonMonths, mode) {
         const amount = txPrimary(tx);
         if (amount === null)
             continue;
-        variableActual.set(cat, (variableActual.get(cat) ?? 0) + amount);
         counted.add(tx);
+        const byBudget = tx.budgetId ? groupById.get(tx.budgetId) : undefined;
+        const member = memberGroup.get(cat);
+        const g = byBudget ?? member;
+        if (!g) {
+            variableActual.set(cat, (variableActual.get(cat) ?? 0) + amount);
+            continue;
+        }
+        g.actual += amount;
+        g.childActual.set(cat, (g.childActual.get(cat) ?? 0) + amount);
+        if (!byBudget) {
+            const w = withoutBudget.get(cat) ?? { group: g, count: 0 };
+            w.count++;
+            withoutBudget.set(cat, w);
+        }
+        else if (member && member !== byBudget) {
+            const k = `${cat}\u0000${byBudget.budget.id}`;
+            const w = otherBudget.get(k) ?? { category: cat, group: byBudget, count: 0 };
+            w.count++;
+            otherBudget.set(k, w);
+        }
+    }
+    for (const [cat, { group, count }] of withoutBudget) {
+        warnings.push({
+            code: 'memberWithoutBudget',
+            month: curMonth,
+            category: cat,
+            budget: group.budget.name,
+            count,
+            message: `${count} transaction(s) of ${cat} this month have no budget: counted in budget ${group.budget.name}`,
+        });
+    }
+    for (const { category, group, count } of otherBudget.values()) {
+        warnings.push({
+            code: 'memberOtherBudget',
+            month: curMonth,
+            category,
+            budget: group.budget.name,
+            count,
+            message: `${count} transaction(s) of ${category} (budget ${memberGroup.get(category).budget.name}) this month carry budget ${group.budget.name}: counted there`,
+        });
     }
     const variableCats = new Set();
     for (const s of rawStats)
-        if (s.mode === 'average' && s.mean !== 0)
+        if (s.mode === 'average' && s.mean !== 0 && !memberGroup.has(s.category))
             variableCats.add(s.category);
     for (const [cat, slots] of overrideAt)
         if (slots.some(Boolean))
             variableCats.add(cat);
     for (const [cat, amount] of variableActual)
-        if (amount !== 0)
+        if (amount !== 0 && !memberGroup.has(cat))
             variableCats.add(cat);
     const variableRows = [];
     // Items whose fixed account splits exceeded the category: first month and number of months.
@@ -522,6 +693,113 @@ function runCore(today, data, config, items, horizonMonths, mode) {
         }
         variableRows.push(row);
     }
+    // Budget group rows: plan from Firefly (limit of the month, else monthly auto-budget) or a `budget` override.
+    const sortValue = new Map();
+    for (const g of groupById.values()) {
+        const b = g.budget;
+        const row = newRow(`budget:${b.id}`, b.name, n);
+        const autoMonthly = b.autoType !== null && b.autoAmount !== null && b.autoPeriod === 'monthly';
+        if (b.autoType !== null && b.autoPeriod !== null && b.autoPeriod !== 'monthly') {
+            warnings.push({ code: 'budgetPeriodUnsupported', budget: b.name, message: `Budget ${b.name} has a ${b.autoPeriod} auto-budget: only monthly is supported, treated as without auto-budget` });
+        }
+        const limitOf = (m) => {
+            let total = null;
+            for (const l of b.limits) {
+                if (monthOf(l.start) !== m || monthOf(l.end) !== m)
+                    continue;
+                total = (total ?? 0) + (toPrimary(l.amount, l.currency) ?? 0);
+                row.currencies.add(l.currency);
+            }
+            return total;
+        };
+        const autoValue = autoMonthly ? toPrimary(b.autoAmount, b.currency) : null;
+        let rollover = null;
+        let withoutLimitFrom = null;
+        // Account of the flow: the principal category (same name as the budget), else the member that spent most in the history.
+        const principal = g.members.includes(b.name) ? b.name : null;
+        let accountCategory = principal;
+        if (accountCategory === null) {
+            let best = -Infinity;
+            for (const c of [...g.members].sort((x, y) => x.localeCompare(y))) {
+                const spent = sum(catTotals.get(c)?.totals ?? []);
+                if (spent > best) {
+                    best = spent;
+                    accountCategory = c;
+                }
+            }
+        }
+        const flowCategory = accountCategory ?? b.name;
+        const slots = budgetOverrideAt.get(b.id);
+        for (let i = 0; i < n; i++) {
+            const o = slots?.[i];
+            let full = 0;
+            let entry;
+            const limit = limitOf(months[i]);
+            if (i === 0 && b.autoType === 'rollover' && limit !== null && autoValue !== null)
+                rollover = limit - autoValue;
+            if (o) {
+                entry = scheduleEntryFor(o.schedule, months[i]);
+                full = toPrimary(entry?.amount ?? o.amount, o.currency) ?? 0;
+                row.currencies.add(o.currency);
+            }
+            else if (limit !== null) {
+                full = limit;
+            }
+            else if (autoValue !== null) {
+                full = autoValue;
+                row.currencies.add(b.currency);
+            }
+            else if (withoutLimitFrom === null) {
+                withoutLimitFrom = months[i];
+            }
+            let v = full;
+            if (i === 0) {
+                row.plan = full;
+                row.actual = g.actual;
+                v = Math.max(full - row.actual, 0);
+            }
+            if (o) {
+                addToRow(row, i, v, {
+                    manual: true,
+                    itemId: o.id,
+                    estimated: o.status === 'estimated',
+                    ...(entry ? { scheduleFrom: entry.from } : {}),
+                });
+            }
+            else if (v !== 0) {
+                addToRow(row, i, v);
+            }
+            if (v !== 0) {
+                const splits = o ? splitsFor(o, i, v, full) : [];
+                flows.push({
+                    kind: 'variable',
+                    idx: i,
+                    amount: v,
+                    category: flowCategory,
+                    ...(o?.accountId ? { itemAccountId: o.accountId } : {}),
+                    ...(splits.length > 0 ? { splits } : {}),
+                });
+            }
+        }
+        if (withoutLimitFrom !== null) {
+            warnings.push({
+                code: 'budgetWithoutLimit',
+                month: withoutLimitFrom,
+                budget: b.name,
+                message: `Budget ${b.name} has no budget limit nor monthly auto-budget in ${withoutLimitFrom}: plan 0`,
+            });
+        }
+        const childCats = [...new Set([...g.members, ...g.childActual.keys()])];
+        const children = childCats.map((c) => {
+            const child = newRow(c, c, n);
+            child.actual = g.childActual.get(c) ?? 0;
+            return child;
+        });
+        children.sort((x, y) => y.actual - x.actual || x.label.localeCompare(y.label));
+        row.group = { budget: { id: b.id, name: b.name, autoType: b.autoType, rollover: rollover === null ? null : round2(rollover) }, children };
+        sortValue.set(row.id, row.plan);
+        variableRows.push(row);
+    }
     for (const [itemId, { month, count }] of splitExcess) {
         warnings.push({
             code: 'splitsExceedCategory',
@@ -530,7 +808,8 @@ function runCore(today, data, config, items, horizonMonths, mode) {
             message: `accountSplits of ${itemId} exceed the projected amount of its category from ${month}${count > 1 ? ` (${count} months)` : ''}: splits scaled down and nothing left for the category's own account`,
         });
     }
-    variableRows.sort((a, b) => (meanOf.get(b.id) ?? 0) - (meanOf.get(a.id) ?? 0) || a.label.localeCompare(b.label));
+    const sortOf = (r) => (r.group ? (sortValue.get(r.id) ?? 0) : (meanOf.get(r.id) ?? 0));
+    variableRows.sort((a, b) => sortOf(b) - sortOf(a) || a.label.localeCompare(b.label));
     // ── Bills ──
     for (const adj of adjustments) {
         if (!billsById.has(adj.billId)) {

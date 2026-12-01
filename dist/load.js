@@ -252,10 +252,64 @@ export function flattenTransactions(groups, primary) {
                 destinationId: str(s.destination_id),
                 destinationType: s.destination_type ?? null,
                 description: s.description ?? '',
+                // Only when the split has a budget, so transactions without one keep the shape of 0.18.0.
+                ...(str(s.budget_id) !== null ? { budgetId: str(s.budget_id), budgetName: s.budget_name ?? null } : {}),
             });
         }
     }
     return out;
+}
+const AUTO_TYPES = ['reset', 'rollover', 'adjusted'];
+export function mapBudget(raw, limits, primary) {
+    const a = raw.attributes;
+    const type = a.auto_budget_type ?? null;
+    return {
+        id: String(raw.id),
+        name: a.name,
+        active: a.active ?? true,
+        autoType: type !== null && AUTO_TYPES.includes(type) ? type : null,
+        autoAmount: num(a.auto_budget_amount),
+        autoPeriod: a.auto_budget_period ?? null,
+        currency: a.currency_code ?? primary,
+        limits: limits.map((l) => ({
+            start: toDateOnly(l.attributes.start),
+            end: toDateOnly(l.attributes.end),
+            amount: num(l.attributes.amount) ?? 0,
+            currency: l.attributes.currency_code ?? a.currency_code ?? primary,
+        })),
+    };
+}
+/** Rules with an active `set_budget` action and active, non-prohibited `category_is` triggers (others are dropped). */
+export function mapBudgetRules(raws) {
+    const out = [];
+    for (const r of raws) {
+        const a = r.attributes;
+        const action = (a.actions ?? []).find((x) => x.type === 'set_budget' && x.active !== false && x.value);
+        if (!action)
+            continue;
+        const categories = (a.triggers ?? [])
+            .filter((t) => t.type === 'category_is' && t.active !== false && t.prohibited !== true && t.value)
+            .map((t) => t.value);
+        if (categories.length === 0)
+            continue;
+        out.push({ id: String(r.id), active: a.active ?? true, budgetName: action.value, categories });
+    }
+    return out;
+}
+/**
+ * Active budgets with their limits from the start of the current month to `end`, and the budget rules.
+ * Any failure gives `{ unavailable: true }` (the projection goes on without budget groups).
+ */
+async function loadBudgets(client, primary, start, end) {
+    try {
+        const [budgets, rules] = await Promise.all([client.getAll('/budgets'), client.getAll('/rules')]);
+        const active = budgets.filter((b) => b.attributes.active !== false);
+        const limits = await Promise.all(active.map((b) => client.getAll(`/budgets/${encodeURIComponent(String(b.id))}/limits?start=${start}&end=${end}`)));
+        return { budgets: active.map((b, i) => mapBudget(b, limits[i], primary)), rules: mapBudgetRules(rules), unavailable: false };
+    }
+    catch {
+        return { budgets: [], rules: [], unavailable: true };
+    }
 }
 /** Flattens the splits of transaction groups into transfers (other split types are ignored). */
 export function flattenTransfers(groups, primary) {
@@ -333,10 +387,12 @@ export async function loadProjectionData(options) {
     };
     const primary = currency.code;
     const historyFrom = firstDayOfMonth(addMonthsToMonth(curMonth, -config.historyMonths));
-    const [withdrawals, deposits, transferGroups] = await Promise.all([
+    const horizonEnd = lastDayOfMonth(addMonthsToMonth(curMonth, config.horizonMonths));
+    const [withdrawals, deposits, transferGroups, budgetData] = await Promise.all([
         client.getAll(`/transactions?type=withdrawal&start=${historyFrom}&end=${today}`),
         client.getAll(`/transactions?type=deposit&start=${historyFrom}&end=${today}`),
         client.getAll(`/transactions?type=transfer&start=${firstDayOfMonth(curMonth)}&end=${today}`),
+        loadBudgets(client, primary, firstDayOfMonth(curMonth), horizonEnd),
     ]);
     const accounts = [
         ...assets.map((a) => mapAccount(a, 'asset', primary)),
@@ -360,6 +416,12 @@ export async function loadProjectionData(options) {
     for (const t of currentMonthTransfers)
         if (t.pcAmount === null)
             needed.add(t.currency);
+    for (const b of budgetData.budgets) {
+        if (b.autoAmount !== null)
+            needed.add(b.currency);
+        for (const l of b.limits)
+            needed.add(l.currency);
+    }
     needed.delete(primary);
     const ratesUsed = {};
     for (const [code, factor] of Object.entries(config.fxOverrides)) {
@@ -388,5 +450,8 @@ export async function loadProjectionData(options) {
         itemsDoc,
         config,
         historyRange: { from: historyFrom, to: today },
+        budgets: budgetData.budgets,
+        budgetRules: budgetData.rules,
+        ...(budgetData.unavailable ? { budgetsUnavailable: true } : {}),
     };
 }
