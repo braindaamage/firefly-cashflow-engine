@@ -206,7 +206,18 @@ export const CategoryOverrideItemSchema = z.object({
   ...commonFields,
   kind: z.literal('categoryOverride'),
   status: z.enum(['estimated', 'fixed']),
-  category: z.string().min(1),
+  category: z
+    .string()
+    .min(1)
+    .optional()
+    .describe('Category whose monthly amount this item replaces. Exactly one of `category` or `budget`. A category that belongs to a Firefly budget group is not projected on its own: an override on it is ignored (warning memberOverrideIgnored); override the group with `budget` instead'),
+  budget: z
+    .string()
+    .min(1)
+    .optional()
+    .describe(
+      "Name of a Firefly budget (budget group of variable spending): replaces the group's plan from Firefly (budget limit or auto-budget amount) in the months it covers. Exactly one of `category` or `budget`; schedule, from/to, accountId and accountSplits work as with `category`",
+    ),
   from: MonthSchema.describe('First month (YYYY-MM) the override applies to'),
   to: MonthSchema.optional().describe(
     'Last month (YYYY-MM, inclusive). If omitted the override applies ONLY to the month in `from`; for "from then on" set a far month such as 2030-12',
@@ -345,6 +356,9 @@ function refineItem(item: Item, ctx: z.RefinementCtx): void {
       }
       break
     case 'categoryOverride':
+      if ((item.category === undefined) === (item.budget === undefined)) {
+        issue('exactly one of category or budget is required', [item.category === undefined ? 'category' : 'budget'])
+      }
       if (item.to !== undefined && item.to < item.from) issue('to must be ≥ from', ['to'])
       if (item.schedule) {
         const hint = item.to === undefined ? ': the override has no `to` so it covers only its `from` month; set `to` (e.g. 2030-12)' : ''
@@ -552,6 +566,22 @@ function validEntries(m: Record<string, unknown>): Record<string, string> {
   return out
 }
 
+const BUDGET_GROUPS_DESCRIPTION =
+  'Manual fallback of the budget groups of variable spending: { "<Firefly budget name>": ["<category>", …] }. Only used for categories ' +
+  'whose budget cannot be deduced from Firefly (majority of their transactions with a budget, then active rules with set_budget and category_is)'
+
+/** Keeps the valid entries of a stored `budgetGroups` (one bad entry does not drop the map); empty → undefined. */
+function validBudgetGroups(m: Record<string, unknown> | undefined): Record<string, string[]> | undefined {
+  if (!m) return undefined
+  const out: Record<string, string[]> = {}
+  for (const [k, v] of Object.entries(m)) {
+    if (!k || !Array.isArray(v)) continue
+    const cats = v.filter((x): x is string => typeof x === 'string' && x.length > 0)
+    if (cats.length > 0) out[k] = cats
+  }
+  return Object.keys(out).length > 0 ? out : undefined
+}
+
 /** Strict configuration schema (used when writing). */
 export const CashflowConfigSchema = z.object({
   version: z.literal(1),
@@ -574,6 +604,10 @@ export const CashflowConfigSchema = z.object({
       'Calendar days an overdue, not received occurrence of a repeating income still counts as pending (0 = no grace)',
     ),
   accounts: AccountsConfigSchema.default(() => defaultAccountsConfig()),
+  budgetGroups: z
+    .record(z.string().min(1), z.array(z.string().min(1)))
+    .optional()
+    .describe(BUDGET_GROUPS_DESCRIPTION),
 })
 export type CashflowConfig = z.infer<typeof CashflowConfigSchema>
 
@@ -650,6 +684,11 @@ export const CashflowConfigReadSchema = z
     rangeMode: RangeModeSchema.catch(DEFAULT_CONFIG.rangeMode),
     incomeGraceDays: z.number().int().min(0).max(31).catch(DEFAULT_CONFIG.incomeGraceDays),
     accounts: AccountsConfigReadSchema,
+    budgetGroups: z.record(z.unknown()).optional().catch(undefined).transform(validBudgetGroups),
+  })
+  .transform((c): CashflowConfig => {
+    const { budgetGroups, ...rest } = c
+    return budgetGroups ? { ...rest, budgetGroups } : rest
   })
   .catch(() => defaultConfig())
 
@@ -712,6 +751,43 @@ export interface HistoryTransaction {
   destinationId: string | null
   destinationType: string | null
   description: string
+  /** Firefly budget of the split (only present when it has one). */
+  budgetId?: string | null
+  budgetName?: string | null
+}
+
+/** A Firefly budget limit (`/budgets/{id}/limits`). Dates `YYYY-MM-DD`. */
+export interface BudgetLimitInput {
+  start: string
+  end: string
+  amount: number
+  currency: string
+}
+
+export type BudgetAutoType = 'reset' | 'rollover' | 'adjusted'
+
+/** An active Firefly budget with its limits from the start of the current month to the end of the horizon. */
+export interface BudgetInput {
+  id: string
+  name: string
+  active: boolean
+  autoType: BudgetAutoType | null
+  autoAmount: number | null
+  /** `monthly`, `weekly`, `quarterly`, … (only `monthly` is supported). */
+  autoPeriod: string | null
+  /** Currency of the auto-budget amount (the primary one when the budget has none). */
+  currency: string
+  limits: BudgetLimitInput[]
+}
+
+/** A Firefly rule reduced to what the budget groups need: `category_is` triggers and the budget of its `set_budget` action. */
+export interface BudgetRuleInput {
+  id: string
+  active: boolean
+  /** Name of the budget set by the rule's active `set_budget` action. */
+  budgetName: string
+  /** Values of the rule's active, non-prohibited `category_is` triggers. */
+  categories: string[]
 }
 
 /** A transfer of the current month (from the first day of the month up to today). */
@@ -750,6 +826,12 @@ export interface ProjectionData {
   config: CashflowConfig
   /** Range of history requested from Firefly. */
   historyRange: { from: string; to: string }
+  /** Firefly budgets (default none: no budget groups). */
+  budgets?: BudgetInput[]
+  /** Firefly rules with a `set_budget` action and `category_is` triggers (budget membership of categories without budgeted transactions). */
+  budgetRules?: BudgetRuleInput[]
+  /** The budgets, their limits or the rules could not be loaded: no budget groups and warning `budgetsUnavailable`. */
+  budgetsUnavailable?: boolean
 }
 
 // ─── Result ───────────────────────────────────────────────────────────────────
@@ -791,6 +873,20 @@ export type WarningCode =
   | 'expectedIncomeNotReceived'
   /** A reminder points (`itemId`) to an item that is not among the resolved items or is not a payment: it is not shown. */
   | 'reminderItemMissing'
+  /** A budget group has neither a budget limit nor a monthly auto-budget in `month` (first such month): its plan is 0. */
+  | 'budgetWithoutLimit'
+  /** A budget's auto-budget period is not monthly: treated as having no auto-budget. */
+  | 'budgetPeriodUnsupported'
+  /** Variable spending of the current month in a member category (`category`) without any budget: counted in the group (`budget`); `count` = transactions. */
+  | 'memberWithoutBudget'
+  /** Variable spending of the current month in a member category (`category`) with another budget: counted in that budget (`budget`); `count` = transactions. */
+  | 'memberOtherBudget'
+  /** A `categoryOverride` on a category that belongs to a budget group (`itemId`, `category`, `budget`): ignored, override the group with `budget`. */
+  | 'memberOverrideIgnored'
+  /** Firefly budgets, budget limits or rules could not be loaded: variable spending is projected by category only. */
+  | 'budgetsUnavailable'
+  /** A `categoryOverride` with `budget` names a budget that is not an active Firefly budget (`itemId`, `budget`): ignored. */
+  | 'unknownBudget'
 
 /** @deprecated Cause of the old `overdraft` warnings; not emitted since 0.6.0. */
 export type WarningCause = 'insufficientFunds' | 'notOperating' | 'noIncomeAccount'
@@ -813,6 +909,12 @@ export interface Warning {
   amount?: number
   /** cardDebtGrowing / invalidAccountsConfig: account concerned; insufficientFunds: the most short account on the first day. */
   accountId?: string
+  /** Budget warnings: category concerned. */
+  category?: string
+  /** Budget warnings: name of the budget concerned. */
+  budget?: string
+  /** memberWithoutBudget / memberOtherBudget: number of transactions. */
+  count?: number
   /** cardDebtGrowing: payment date; shortBeforeIncome: day of the worst minimum (absent when it is a month's opening balance); insufficientFunds: first day of the run; expectedIncomeNotReceived: date of the occurrence. */
   date?: string
   message: string
@@ -841,6 +943,18 @@ export interface Row {
   actual?: number
   /** Only on `other-outflows` and `other-income`: the transactions behind `actual`, grouped by category (sum of `actual` = row `actual`). */
   breakdown?: RowBreakdownCategory[]
+  /** `'budgetGroup'`: variable spending of a Firefly budget (its member categories are in `children`). Absent on every other row. */
+  kind?: 'budgetGroup'
+  /**
+   * Budget of a `budgetGroup` row. `autoType`: Firefly auto-budget type (null without auto-budget). `rollover`: only in a
+   * rollover budget with a limit this month, `limit − auto_budget_amount` (primary currency; informative, already in the plan).
+   */
+  budget?: { id: string; name: string; autoType: BudgetAutoType | null; rollover: number | null }
+  /**
+   * `budgetGroup` rows: one row per member category (and per other category whose spending carried this budget), with its
+   * `actual` of the current month. They add nothing to `values`, `plan`, the section totals or the balance (all already in the group row).
+   */
+  children?: Row[]
 }
 
 export interface RowBreakdownTransaction {

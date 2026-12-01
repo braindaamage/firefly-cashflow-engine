@@ -75,7 +75,7 @@ function row(item: Item): string {
       break
     case 'categoryOverride':
       date = item.to && item.to !== item.from ? `${item.from} – ${item.to}` : item.from
-      concept = item.category + (item.description ? ` — ${item.description}` : '')
+      concept = (item.budget !== undefined ? `Presupuesto ${item.budget}` : (item.category ?? '')) + (item.description ? ` — ${item.description}` : '')
       amount = money(item.amount) + scheduleText(item.schedule)
       currency = item.currency
       break
